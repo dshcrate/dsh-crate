@@ -142,6 +142,10 @@ npm run build:client
 - `routes.ts` 的 `settledRoutes` + `buildRouteTable()` + try/catch 是 #1309 的注册失败清理逻辑，必须保留；路由路径继续用 `/dsh-crate/*`
 - v1.85.0 新增 `findPluginCommand` 配置（`src/index.ts` 的 type、zod 与提前 return）和 `official-desktop.ts` 的 `updatable` 兼容行，逐块合并，不要整文件覆盖
 - v1.85.0 的 `self-reload-banner.e2e.ts` 会断言确认对话框按钮；本仓文案是「Reload Plugin Crate now」，测试里的上游 `Reload market now` 要同步改，否则 0.2.x 的 web-e2e 会超时
+- v1.85.1 起市场自更新改走 `updateMarketInPlace(manager, ..., plan)`：有 launcher pnpm 或 Git spec 时原地覆盖，失败保留旧版本；`selfSwapped` 字段已从 `official-desktop.ts` 删除，`routes.ts` 里的读取分支成为无害死代码，不要反向补回
+- v1.85.1 的 `official-desktop.ts` 新增 `canStartOverlay`、`listVersions` 校验和 `withIdleProfileAsync` 锁；合并时保留本地 `SELF_NAMES={'dsh-crate'}`、`Symbol.for('dsh-crate.*')` 三个槽位、`console.warn('dsh-crate: ...')` 前缀与 `/dsh-crate/status` 注释
+- v1.85.1 的测试仍以 `dshmarket`/`dsh-market` 为样本包名，取入后要把这两个词全部回写为 `dsh-crate`（含 `it.each` 两个参数、`node_modules/` 路径、journal 断言），否则用例会走非自身分支而失败
+- v1.85.1 的 `desktop-update.e2e.ts` 新增 `DSHM_E2E_DESKTOP_PNPM` 开关；这是测试脚手架约定，不参与品牌回写，保持原名
 
 ## 同步后品牌自检（每次必跑）
 
@@ -185,6 +189,7 @@ npm run build:client
 | 2026-11-24 | v1.80.3 → v1.81.1（`upstream/main` `ddf2424`） | `53b8d2a`（赞助商插件置顶、最近收录卡片变高）、`fdab350`（README 安装说明）、`ddf2424`（头部与 logo 对齐、AI 提示移到搜索框下、最近收录名称/描述打开详情弹窗、新版标签显示可更新时间） | 本次提交（0.6.4） | README/`scripts/sponsors.mjs` 跳过；保护文件逐块合并；`sponsored-plugins` 置顶按 `SHOW_SPONSORS` 关闭；`locales.ts` 新增两键并保留本地品牌；`client.js` 本地重建 |
 | 2026-11-25 | v1.81.1 → v1.84.1（`nightly1014` `b8147f2`） | `04a98ff`（官方桌面走宿主 `updateBundle`，市场自身也走宿主）、`7f370dd`（宿主原地替换后报告 live）、`7249559`/`7f370dd`（0.2.1 保留 remove+install）、`0bb6f28`（registry 无 bundle 回退、下载缺失提示）、`37fcc52`（赞助商行悬停大卡片）、`056229e`（按实测高度平衡瀑布流）、`8a68ceb`（Tasks 按钮显示 Uninstalling/Updating）、`188c1fc`（记住每页条数、表达式门控可重新开启）、`235f488`（目录分页下发）、`ac39cdb`（Installed 页显示被关闭但可更新的数量） | 本次提交（0.6.5） | README/站点/`scripts/sponsors.mjs`/版本号 `1.84.1` 跳过；保护文件三方合并，保留 `dsh-crate` 身份、logo 15px+右移 2px、投稿 `/submit`、`SHOW_SPONSORS=false`、giscus、设置页吸顶；`sponsored-plugins` 置顶继续按开关关闭；新增 `desktop-update.e2e.ts` 按宿主版本跳过 0.2.1 以下；`Masonry` 零高度时保持交替分列；`client.js` 与 `lib/` 本地重建；测试基线 4,465 通过 / 3 跳过 |
 | 2026-11-27 | v1.84.1 → v1.84.2（`nightly1014` `325c5bc`） | `06a0588`/`ab74033`/`739750e`（最近收录每 10 秒自动翻页，悬停/聚焦/隐藏标签页暂停，减少动态效果直接跳转）、`86d1026`（#1306 registry latest 读不到时记 warn） | 本次提交（0.6.7） | `telemetry/schema.sql`（本仓无该文件）、版本号 `1.84.2` 跳过；`MarketTabs.tsx` 保留 `/dsh-crate/backup`、`/dsh-crate/webdav` 两处本地路由；`routes.ts` 逐块合并；新增测试品牌回写为 `dsh-crate`；`client.js` 与 `lib/` 本地重建；测试基线 4,469 通过 / 3 跳过 |
+| 2026-11-29 | v1.85.0 → v1.85.1（`nightly1014` `842005f`） | `0f2e1af`（自更新失败保留已安装市场，不再先卸载）、`ff62d7f`/`a54ed23`（undici `UND_ERR_*` 重试、直连 Release 下载失败说明）、`18e258f`（AI 推荐 prose 回答带格式提醒再问一次，区分没回答与格式不对） | 本次提交（0.6.10） | TESTING/版本号 `1.85.1` 跳过；`official-desktop.ts` 逐块合并（新增 `canStartOverlay`、`listVersions` 校验、`withIdleProfileAsync` 锁，删除 `selfSwapped`），保留 `dsh-crate` 身份与符号槽；测试里 `dshmarket`/`dsh-market` 全部回写为 `dsh-crate`；`client.js` 与 `lib/` 本地重建；测试基线 4,536 通过 / 3 跳过 |
 | 2026-11-28 | v1.84.2 → v1.85.0（`nightly1014` `0229558`） | `0981e2d`（待激活插件默认下次重启生效）、`d4f3b72`（Desktop 更新失败恢复 bundle 行、不再假称可重试）、`858a818`（0.14 bundle 行 `updatable` 视为可更新）、`0adfbba`（排名卡片保持顺序）、`43d92f0`（按运行宿主解析更新兼容性）、`5cf2c1f`（注册失败撤销已挂路由）、`65fe798`（`findPluginCommand` 可关闭）、`59aa08d`（peer 增加 `^0.2.2-rc.1`）、`1de3a7e`/`48de0f5`（`#path:` 子包提交、git 代理/网络失败分类） | 本次提交（0.6.9） | README/TESTING/版本号 `1.85.0` 跳过；保护文件逐块合并；`MarketLayout.tsx` 直接采用上游「任一高度非有限或 ≤0 就跳过」守卫；`desktop-update.e2e.ts` 采用上游 settings/restart/reinstall/in-place 四模式，不再保留本地 `<0.2.1` 跳过；品牌回写后修 4 处语法；`client.js` 与 `lib/` 本地重建；测试基线 4,521 通过 / 3 跳过 |
 
 新的同步完成后，在表里追加一行：上游版本范围、采纳的 commit、对应的本地 commit、跳过项及原因。
