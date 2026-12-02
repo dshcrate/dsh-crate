@@ -33,6 +33,8 @@ export interface PendingUpdate {
     spec: string;
     step: 'removing' | 'installing';
     attempts: number;
+    /** Older journals have no flag and report the exhausted update once on upgrade. */
+    abandonmentReported?: boolean;
     startedAt: string;
 }
 export interface PendingUpdateInput {
@@ -70,6 +72,10 @@ export declare class PendingUpdateJournal {
      * user just removed on purpose.
      */
     forget(profile: string, name: string): void;
+    /** Only an explicit dismissal of this exhausted update may retire the record. */
+    dismissAbandoned(profile: string, name: string, id: string): boolean;
+    /** Keep the task actionable across starts, but emit the terminal error just once. */
+    reportAbandoned(id: string, report: RepairReport, lastFailure?: string): void;
     /** Count a start that could not settle it, without forgetting the record. */
     bump(id: string): void;
     private read;
@@ -124,6 +130,8 @@ export type RepairFailureCause = 'version-changed' | 'refused' | 'not-composed' 
 /** The reinstall did not run, but the build from before the update is installed and loaded. */
  | 'kept-old';
 export interface RepairReport {
+    /** Journal identities for this run; a late report may describe a superseded update. */
+    recordIds?: ReadonlyMap<string, string>;
     /** Packages a previous start removed and this one put back. */
     reinstalled: string[];
     /** Records that needed no work: the profile already held a settled version. */

@@ -91,6 +91,17 @@ interface HotContext {
  */
 export declare function resolveProfileEntry(profileDir: string, name: string): string;
 /**
+ * Whether a loader entry's fiber is alive (not failed, disposed, or unloading).
+ *
+ * `cordis-plugin-loader` keeps the disposed or failed `Fiber` instance on
+ * `entry.fiber` instead of clearing it to `undefined` (`uid` becomes `null`
+ * and `state` becomes FAILED=3 / DISPOSED=4 / UNLOADING=5). Checking only
+ * `entry.fiber !== undefined` treated stopped and failed entries as live
+ * (#1317). Test fakes and older loaders that omit `state`/`uid` (`fiber: {}`)
+ * still count as live.
+ */
+export declare function isLiveFiber(fiber: unknown): boolean;
+/**
  * Insert rows of a plugin's bundle patch, or null when the patch contains
  * anything beyond plain `id`/`name` insert rows (config blocks, disables,
  * expressions) — those compositions fall back to restart activation.

@@ -67,6 +67,8 @@ export interface MarketConfig {
     profile: string;
     /** Read the official Desktop profile's startup repair results. */
     startupRepair?: () => StartupRepairSnapshot;
+    /** Dismiss one exhausted update in this profile by its journal record ID. */
+    dismissStartupRepair?: (name: string, repairId: string) => void;
     /** Host-authoritative profile directory; ordinary DSH derives it from DSH_HOME. */
     profileDirectory?: string;
     /** Installation-owned bundles live beside this host, outside the Desktop profile. */

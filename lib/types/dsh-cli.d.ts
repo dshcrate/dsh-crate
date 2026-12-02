@@ -504,6 +504,8 @@ export declare const BOOT_ID: string;
  * `#<ref>&path:/packages/x` — is admitted by `isSafePluginTarget` instead.
  */
 export declare const TARGET_RE: RegExp;
+/** A managed add may also carry one canonical GitHub commit and subdirectory. */
+export declare function acceptsManagedAddTarget(target: string): boolean;
 /**
  * Whether one plugin target is safe to hand to a spawned pnpm.
  *

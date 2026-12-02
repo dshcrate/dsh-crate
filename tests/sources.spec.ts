@@ -82,9 +82,7 @@ describe('installTargetFor', () => {
     expect(installTargetFor({ url: 'https://gitlab.com/o/r', tarball })).toBeNull()
   })
 
-  it('installs the market itself from its published npm package, like any other entry', () => {
-    // 插件箱子自己管理安装，且已发布到 npm：目录里尚未生成 npm 映射时，
-    // 也要固定走 registry 上的预构建包，避免安装仓库地址时先跑 prepare 构建。
+  it('keeps the market itself on its published npm package without a catalog npm mapping', () => {
     expect(installTargetFor({ url: 'https://github.com/dsh-crate/dsh-crate' })).toBe('dsh-crate')
     expect(installTargetFor({ url: 'https://github.com/dsh-crate/dsh-crate', tarball })).toBe('dsh-crate')
     expect(installTargetFor({ url: 'https://github.com/dsh-crate/dsh-crate/tree/main/packages/other' }))
@@ -259,6 +257,18 @@ describe('findCatalogEntryForLocal', () => {
     ]
     expect(findCatalogEntryForLocal(after, 'dsh-vision-bridge')?.url)
       .toBe('https://github.com/ximengxiaolan/dsh-vision-bridge')
+  })
+
+  it('preserves catalog-order tie-breaking across multiple identities when indexed (#1338)', () => {
+    const catalog = [
+      { name: 'first', npm: 'first', url: 'https://github.com/a/first' },
+      { name: 'second', npm: 'second', url: 'https://github.com/b/second' },
+      { name: 'mono-first', npm: null, url: 'https://github.com/m/mono/tree/main/pkgs/one' },
+      { name: 'mono-second', npm: null, url: 'https://github.com/m/mono/tree/main/pkgs/two' },
+    ]
+    // Reverse identity order must still pick the earlier catalog row.
+    expect(findCatalogEntryForLocal(catalog, 'x', ['b/second', 'a/first'])?.name).toBe('first')
+    expect(findCatalogEntryForLocal(catalog, 'x', ['m/mono#path:/pkgs/two', 'm/mono#path:/pkgs/one'])?.name).toBe('mono-first')
   })
 
   it('resolveCatalogRestore distinguishes missing catalog rows from repo mismatch', () => {
