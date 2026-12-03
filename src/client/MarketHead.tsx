@@ -31,6 +31,7 @@ import { MarketLogo } from './MarketLogo.tsx'
 import { writeSidebarTipDismissed } from './market-helpers.ts'
 import { HOVER_TIP_DELAY_MS, SponsorMark } from './MarketCardParts.tsx'
 import { SHOW_SPONSORS } from './sponsors.generated.ts'
+import { useOrgPolicy } from './org-policy.ts'
 import { activationMeta, HostDependencyDiagnostics } from './MarketStatusParts.tsx'
 import type { MarketStateCtx } from './market-state.tsx'
 import type { MarketRenderCtx } from './market-render.tsx'
@@ -92,6 +93,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
   const [reloadingSelf, setReloadingSelf] = useState<'idle' | 'working' | 'failed'>('idle')
   // Why the server said it could not switch, in its own words; '' = no reason given.
   const [reloadError, setReloadError] = useState('')
+  const policy = useOrgPolicy()
   const staleServer = serverIsBehind(version)
   /** Swap the new server half in, then reload the page so it matches. */
   const applyNow = (): void => {
@@ -135,7 +137,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
   const [offerClosed, setOfferClosed] = useState<string | null>(() => {
     try { return localStorage.getItem(MARKET_OFFER_CLOSED_KEY) } catch { return null }
   })
-  const showMarketOffer = marketOffer !== null && (marketOffer.version === null || marketOffer.version !== offerClosed)
+  const showMarketOffer = policy.selfUpdate && marketOffer !== null && (marketOffer.version === null || marketOffer.version !== offerClosed)
   return (
     <>
       <div ref={headRef} className={css.head}>
@@ -158,7 +160,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
               <span className={css.version} title={t('versionHint')}>v{version}</span>
               {/* Only when there is something to do: a version that cannot be
                   installed yet is not shown at all (nothing to act on). */}
-              {marketOffer !== null && (
+              {policy.selfUpdate && marketOffer !== null && (
                 <button
                   type="button"
                   className={css.marketVersionUpdate}
@@ -170,7 +172,14 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
               )}
             </span>
           )}
-          <a className={css.submitLink} href="https://dshcrate.com/submit" target="_blank" rel="noreferrer">{t('submitPlugin')}</a>
+          {policy.submitUrl !== false && (
+            <a
+              className={css.submitLink}
+              href={typeof policy.submitUrl === 'string' ? policy.submitUrl : 'https://dshcrate.com/submit'}
+              target="_blank"
+              rel="noreferrer"
+            >{t('submitPlugin')}</a>
+          )}
           </div>
         </div>
         )}

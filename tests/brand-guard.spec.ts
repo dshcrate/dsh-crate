@@ -162,7 +162,7 @@ describe('C. 品牌文案', () => {
   })
 
   it('17. 投稿入口指向 dshcrate.com/submit', () => {
-    expect(readSrc('client/MarketHead.tsx')).toMatch(/href="https:\/\/dshcrate\.com\/submit"/)
+    expect(readSrc('client/MarketHead.tsx')).toMatch(/'https:\/\/dshcrate\.com\/submit'/)
   })
 
   it('17b. 顶部 logo 保持 15px 且右移 2px', () => {

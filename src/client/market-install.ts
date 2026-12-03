@@ -23,6 +23,7 @@ import { drop, enqueue, type OperationRecord, patch as patchRecord } from './ope
 import { blockedSessions, readRecentFlag, withoutHostProjection, writeRecentFlag } from './market-helpers.ts'
 import { withSponsoredFirst } from './sponsored-plugins.ts'
 import { SHOW_SPONSORS } from './sponsors.generated.ts'
+import { useOrgPolicy } from './org-policy.ts'
 import { DEFAULT_PAGE_SIZE, RECENT_COLLAPSED_KEY, RECENT_HIDDEN_KEY, RECENT_STRIP_LIMIT } from './market-constants.ts'
 import { usePagination, useShownCount } from './MarketListControls.tsx'
 import { discoveryScan } from './MarketImages.tsx'
@@ -124,6 +125,7 @@ export function useMarketInstall(c: MarketInstallIn) {
   // screen, so switching to Stars looked like it did nothing (#1016). The
   // block is a front-page teaser for the unfiltered default view — one more
   // narrowing, alongside query, category and time range.
+  const policy = useOrgPolicy()
   const recentlyAdded = useMemo(() => {
     if (data === null || tab !== 'discover' || q.trim() !== '' || cat !== 'all' || source !== 'all' || timeRange !== 'all'
       || sortField !== 'downloads' || sortDir !== 'desc') return []
@@ -134,7 +136,7 @@ export function useMarketInstall(c: MarketInstallIn) {
     return SHOW_SPONSORS ? withSponsoredFirst(data.plugins, recent, plugin => !pluginBlocked(plugin)) : recent
   },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, tab, q, cat, source, timeRange, sortField, sortDir, lang, blockedNameSet, installed, repoIdentities, repoHints])
+    [data, tab, q, cat, source, timeRange, sortField, sortDir, lang, blockedNameSet, installed, repoIdentities, repoHints, policy.sponsors])
   const [recentCollapsed, setRecentCollapsed] = useState(() => readRecentFlag(RECENT_COLLAPSED_KEY))
   const [recentHidden, setRecentHidden] = useState(() => readRecentFlag(RECENT_HIDDEN_KEY))
   const toggleRecentCollapsed = useCallback(() => {

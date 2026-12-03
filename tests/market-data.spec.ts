@@ -585,7 +585,7 @@ describe('discover list (visiblePlugins)', () => {
 
   it('sorts by npm downloads, with no-npm entries falling back to stars', () => {
     // Mixed on purpose: some entries have a real download count, some have
-    // none at all (no npm package — dshcrate publishes `null` for
+    // none at all (no npm package — awesome-dsh-plugin publishes `null` for
     // those, never a fabricated 0). A github:-only plugin must never read as
     // "less popular than a package with genuinely 0 downloads" — it sinks
     // below every entry WITH a count, in both directions, and among itself
@@ -1264,7 +1264,7 @@ describe('installCommandFor (#872)', () => {
   const catalog = 'dsh plugin --profile web add dsh-answer-reviewer'
 
   it('names the profile this page actually runs in', () => {
-    // dshcrate writes the command once, for `web`. On any other
+    // awesome-dsh-plugin writes the command once, for `web`. On any other
     // profile — and the report's was `desktop` — copying it verbatim
     // installed into the wrong place or nowhere at all.
     expect(installCommandFor(catalog, 'work').command).toBe('dsh plugin --profile work add dsh-answer-reviewer')
@@ -1459,9 +1459,9 @@ describe('images under the organization\'s policy', () => {
 
   it('treats an absent policy as no restriction', () => {
     setOrgPolicy(undefined)
-    expect(orgPolicy()).toEqual({ externalImages: true, comments: true })
+    expect(orgPolicy()).toEqual({ externalImages: true, comments: true, sponsors: true, selfUpdate: true, submitUrl: null })
     setOrgPolicy({ comments: false })
-    expect(orgPolicy()).toEqual({ externalImages: true, comments: false })
+    expect(orgPolicy()).toEqual({ externalImages: true, comments: false, sponsors: true, selfUpdate: true, submitUrl: null })
     expect(imageAllowed('https://anywhere.example/a.png')).toBe(true)
   })
 })

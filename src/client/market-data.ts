@@ -64,7 +64,7 @@ export interface RegistryPlugin {
   downloadsEnd?: string | null
   downloadsCheckedAt?: string | null
   /**
-   * Catalog npm `latest` (dshcrate / dsh-crate#348). Shown in the
+   * Catalog npm `latest` (awesome-dsh-plugin / dsh-crate#348). Shown in the
    * discover byline only when it is a non-empty string.
    */
   version?: string | null
@@ -370,6 +370,8 @@ export interface DrainHistoryWire {
 
 /** Poll payload from /dsh-crate/status. */
 export interface MarketStatus {
+  /** Policy switches turned off or overridden by the organization; omitted when open. */
+  policy?: Parameters<typeof import('./org-policy.ts').setOrgPolicy>[0]
   /** The official Desktop host's repair of updates interrupted before this start. */
   startupRepair?: StartupRepairSnapshot
   /** The market's own recovery of local links disconnected by a source switch. */
@@ -497,7 +499,7 @@ export interface ActivationInfo {
  * The install command shown on a plugin's card, corrected for THIS profile
  * (#872).
  *
- * dshcrate generates the string once, for the catalog — always
+ * awesome-dsh-plugin generates the string once, for the catalog — always
  * `dsh plugin --profile web add <spec>` — which is right on a `web` profile
  * and wrong on every other one. On a desktop profile it is more than wrong:
  * the DSH CLI refuses a profile by that name, so the command as printed
