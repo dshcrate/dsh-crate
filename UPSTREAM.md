@@ -54,8 +54,10 @@ npm run build:client
 | `client/client.js` | 构建产物，搬完源码后跑 `npm run build:client` 重建 |
 | `locale/*.json` | 插件元信息，保留本地描述 |
 | `package.json` | 保留 `name: dsh-crate`、`version: 0.5.x`、`icon`、`repository`、`files` |
-| `src/crate-catalog.ts` | 本仓专属目录适配层，上游没有；禁止删除或替换 |
-| `tests/crate-catalog.spec.ts` | 本仓专属适配层测试，上游没有；禁止删除或替换 |
+| `src/crate-catalog.ts` | 本仓专属目录适配层（含 `fc → functionalCategories` 功能分类），上游没有；禁止删除或替换 |
+| `tests/crate-catalog.spec.ts` | 本仓专属适配层测试（含功能分类映射与回退），上游没有；禁止删除或替换 |
+| `src/client/market-data.ts` | 功能分类筛选与卡片单分类（`cardCategory`），上游改动只手工移植 |
+| `src/client/market-render.tsx` | 卡片只渲染一个分类标签；上游整文件会渲染全部 category |
 
 ## 本仓专属文件与目录契约
 
@@ -77,6 +79,38 @@ npm run build:client
 
 同步后若这两处同时失效，先查 `a → added` 映射，不要先怀疑客户端。网页端改了字段名，插件端必须同步跟进。
 
+### 功能分类契约（2026-12-05 加）
+
+`dsh-crate.json` 可选带 `fc`（功能分类 id 数组），由网页端生成、插件端消费。它与 `category`（类型）是两个维度，必须分开存放。
+
+| id | 中文 | 英文 | 网页端命中标签 |
+|---|---|---|---|
+| `mcp` | MCP与集成 | MCP & Integrations | mcp、工具集成 |
+| `ai` | AI与模型 | AI & Models | AI 助手、模型配置、模型适配、llm、视觉理解、多模态 |
+| `efficiency` | 效率与快捷 | Efficiency | 效率提升、快捷操作、工作流增强、零配置 |
+| `memory` | 会话与记忆 | Sessions & Memory | 会话管理、状态持久化、memory、上下文 |
+| `ui` | 界面增强 | Interface | 前端增强、设置面板、可视化、界面美化、交互体验、sidebar |
+
+- 顺序即契约：`plugin → skill → theme → mcp → ai → efficiency → memory → ui → other`，`other` 永远最后。网页端按此顺序写 `fc`，插件端 `CATEGORY_ORDER` 必须一致。
+- 只对 `cordis-plugin` 输出；`skill` / `theme` / `unknown` 不带功能分类。
+- 插件端 `asCratePlugin` 把 `fc` 解析到独立的 `functionalCategories`（白名单、去重、固定顺序），**不要合并进 `category`**；`category` 继续只表示类型。
+- 顶部 chips 来自 `Registry.categories`；`visiblePlugins` 按 `category + functionalCategories` 联合筛选。
+- 卡片只显示一个分类：`cardCategory` 返回 `functionalCategories[0]`，没有时退回 `pluginCategories[0]`；`market-render.tsx` 不得再遍历渲染全部 category。
+- 网页端来源：`dshcrate-web/packages/collector/src/functional-categories.ts`（规则）与 `emit.ts`（写 `fc`），字段定义在 `packages/schema/src/index.ts` 的 `MarketEntry.fc`。字段改名或调整顺序时，两侧必须同一轮同步。
+- 兼容性：旧客户端忽略 `fc`；新客户端在旧数据上只显示原 4 类。网页端数据先上线、插件端后发版，双向安全。
+
+本轮涉及的本地文件：
+
+| 侧 | 路径 | 作用 |
+|---|---|---|
+| 插件端 | `src/crate-catalog.ts` | `fc` → `functionalCategories`、分类字典与顺序 |
+| 插件端 | `src/registry.ts` | `RegistryPlugin.functionalCategories` 类型 |
+| 插件端 | `src/client/market-data.ts` | 功能分类筛选、`cardCategory` |
+| 插件端 | `src/client/market-render.tsx` | 卡片只渲染一个分类 |
+| 网页端 | `packages/schema/src/index.ts` | `FunctionalCategory` 与 `MarketEntry.fc` |
+| 网页端 | `packages/collector/src/functional-categories.ts` | 标签 → 功能分类规则 |
+| 网页端 | `packages/collector/src/emit.ts` | `toMarketEntry` 输出 `fc` |
+
 ## 保护机制
 
 目的：上游同步时，凡本地定制一律不自动覆盖；被覆盖时测试立即变红，不靠肉眼检查。
@@ -85,7 +119,7 @@ npm run build:client
 
 列出禁止整文件覆盖的路径，字段为 `path` / `why` / `merge`。同步脚本读取该文件；命中的文件只输出 diff，不写盘，由人工逐块合并。
 
-覆盖范围：数据源地址、插件身份与自识别集合、三语文案、插件端界面、滚动与吸顶样式、导航图标、构建产物、插件元信息、包身份、logo、目录适配层与最近收录契约。
+覆盖范围：数据源地址、插件身份与自识别集合、三语文案、插件端界面、滚动与吸顶样式、导航图标、构建产物、插件元信息、包身份、logo、目录适配层、最近收录契约与功能分类契约。
 
 ### 防护断言
 
@@ -165,6 +199,13 @@ npm run build:client
 - v1.86.1 上游把 `market-section.client.spec.tsx` 的自身不在 Installed 断言改回 `queryByText('dsh-crate')`，会命中头部仓库链接；必须继续用 `queryByTitle('dsh-crate')`（v1.85.2 已记过）
 - v1.86.1 的 `find-plugin.ts` 提示词与错误文案用小写 `plugin market` 和中文「插件市场」，批量回写只处理大写 `Plugin Market`，取入后要手动改回「插件箱子 / plugin crate」；`routes.ts` 的 #1358 恢复失败文案同理
 - v1.86.1 的 `routes.ts` 把上游 `['dshmarket','dsh-market']` 回写成两个相同的 `'dsh-crate'`（`selfPackageName`、self-uninstall 的 `selfName`），回写后要收敛成单元素判断
+- 功能分类与类型分类必须分字段：不要把 `fc` 合并进 `category`，否则 `market-render.tsx` 会给每张卡片渲染最多 4 个额外标签（2026-12-05 方案审核时发现）
+- 上游 `market-render.tsx` 的卡片页脚遍历 `pluginCategories(p)` 渲染全部标签；取入上游后必须回贴「只渲染 `cardCategory(p)` 一个」，否则卡片分类显示退化成多个
+- 上游 `market-data.ts` 的 `visiblePlugins` 只按 `pluginCategories` 筛选；取入后必须合并 `functionalCategories`，否则点击顶部新 chips 结果为空
+- 网页端 `functional-categories.ts` 与 `MarketEntry.fc` 是本仓专属；上游没有的功能分类不要删，网页端 collector 同步时不要覆盖 `emit.ts` 的 `fc` 输出
+- `fc` 的顺序就是卡片显示顺序：网页端规则顺序、插件端 `FUNCTIONAL_IDS`、`CATEGORY_ORDER` 三处必须一致，改一处要三处同改
+- 数据里的标签大小写/中英混杂，网页端映射必须 `trim().toLowerCase()`；标签来自采集 topics，不要用描述正文猜分类
+- 上线顺序：网页端每日构建先产出 `fc`，插件端再发版；如果顺序反过来，新插件只会显示原 4 类，不会报错
 
 ## 同步后品牌自检（每次必跑）
 
@@ -186,6 +227,7 @@ npm run build:client
 - [ ] `tests/web/desktop-update.e2e.ts` 的官方桌面分支只在 dsh 0.2.1+ 运行；`updateBundle` 原地更新只在 0.2.2+ 断言。低于 0.2.1 的宿主必须在 `describe.skipIf` 跳过，否则 0.1.x / 0.2.0 的 e2e 会红。
 - [ ] `tests/client/market-section.client.spec.tsx` 里“市场自身不出现在 Installed”的断言用 `queryByTitle('dsh-crate')`，不能用 `queryByText`；头部仓库链接文字也是 `dsh-crate`，整屏文本查询会误命中。
 - [ ] `npx vitest run tests/crate-catalog.spec.ts`：目录条目的 `a` 必须映射到 `added`，缺失/非法日期退回空串。这两处失效时「最近收录」会整块消失、「收录时间」排序变成无效排序，而且不会报错。
+- [ ] `npx vitest run tests/crate-catalog.spec.ts tests/market-data.spec.ts`：确认 `fc → functionalCategories`、分类顺序（`other` 最后）、`visiblePlugins` 功能分类筛选、`cardCategory` 单分类都还在；`grep -n "FUNCTIONAL_IDS\|cardCategory" src/crate-catalog.ts src/client/market-data.ts src/client/market-render.tsx` 三处都不能缺。
 
 ## 同步记录
 
