@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invalidateUpdateNotes, loadUpdateNotes, sliceCommitsAt, sourceWebUrl, updateNotesFor } from '../src/changelog.ts'
 import { forgetCatalog } from '../src/registry.ts'
+import { flushServedWrites, setServedCacheRootForTests } from '../src/catalog-served-cache.ts'
 
 const SHA_A = 'a'.repeat(40)
 const SHA_B = 'b'.repeat(40)
@@ -163,11 +164,17 @@ describe('updateNotesFor', () => {
   let dir: string
   beforeEach(() => {
     invalidateUpdateNotes()
+    dir = mkdtempSync(join(tmpdir(), 'dshm-notes-'))
+    setServedCacheRootForTests(join(dir, 'served'))
     forgetCatalog()
     vi.unstubAllGlobals()
-    dir = mkdtempSync(join(tmpdir(), 'dshm-notes-'))
   })
-  afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(async () => {
+    setServedCacheRootForTests(null)
+    await flushServedWrites()
+    vi.unstubAllGlobals()
+    rmSync(dir, { recursive: true, force: true })
+  })
 
   it('slices release-less repos at the installed sha read from the lockfile', async () => {
     writeProfile(dir, { 'some-plugin': 'github:o/r' }, [['o/r', SHA_B]])
@@ -358,9 +365,9 @@ describe('updateNotesFor', () => {
       if (url.includes('/commits/HEAD')) {
         return new Response(JSON.stringify({ sha: SHA_C }), { status: 200 })
       }
-      // Catalog fetch - return dsh-crate.json with matching npm name
-      // 目录地址：https://dshcrate.com/data/dsh-crate.json
-      if (url.includes('dshcrate.com') || url.includes('dsh-crate.json')) {
+      // Catalog fetch - return the official dsh-crate.json with matching npm name
+      // Global region uses https://dshcrate.com/data/dsh-crate.json
+      if (url.includes('dshcrate.com')) {
         return new Response(JSON.stringify({
           plugins: [{ name: 'npm-plugin', npm: '@scope/my-plugin', url: 'https://github.com/owner/repo', category: 'utility' }],
         }), { status: 200 })
@@ -401,7 +408,7 @@ describe('updateNotesFor', () => {
       if (url.endsWith('/dsh-plugin-updates/latest')) return new Response('no', { status: 404 })
       if (url.endsWith('updates.json')) return new Response(JSON.stringify(payload), { status: 200 })
       if (url.includes('/commits/HEAD')) return new Response(JSON.stringify({ sha: SHA_C }), { status: 200 })
-      if (url.includes('dshcrate.com') || url.includes('dsh-crate.json')) {
+      if (url.includes('dshcrate.com')) {
         // Two same-named entries; the first one's repo is unrelated to the
         // installed package, so a bare name match would hit it and report
         // "no notes" (#598).
@@ -433,7 +440,7 @@ describe('updateNotesFor', () => {
       if (url.endsWith('/dsh-plugin-updates/latest')) return new Response('no', { status: 404 })
       if (url.endsWith('updates.json')) return new Response(JSON.stringify({}), { status: 200 })
       if (url.includes('/commits/HEAD')) return new Response(JSON.stringify({ sha: SHA_C }), { status: 200 })
-      if (url.includes('dshcrate.com') || url.includes('dsh-crate.json')) {
+      if (url.includes('dshcrate.com')) {
         // Same-named entries, neither matching the installed repository.
         return new Response(JSON.stringify({
           plugins: [
@@ -468,7 +475,7 @@ describe('updateNotesFor', () => {
       const url = String(input)
       if (url.endsWith('/dsh-plugin-updates/latest')) return new Response('no', { status: 404 })
       if (url.endsWith('updates.json')) return new Response(JSON.stringify(payload), { status: 200 })
-      if (url.includes('dshcrate.com') || url.includes('dsh-crate.json')) {
+      if (url.includes('dshcrate.com')) {
         return new Response(JSON.stringify({ plugins }), { status: 200 })
       }
       if (times !== undefined && url.includes('registry.npmjs.org')) {
@@ -620,17 +627,23 @@ describe('updateNotesFor — release history (#1193)', () => {
       if (url.endsWith(historyPath)) return available
         ? Response.json({ repo: historyRepo, complete, releases: notes })
         : new Response('', { status: 503 })
-      if (url.endsWith('/dsh-crate.json')) return Response.json({ plugins: entries })
+      if (url.includes('dshcrate.com')) return Response.json({ plugins: entries })
       return new Response('', { status: 404 })
     }))
     return asked
   }
   beforeEach(() => {
     invalidateUpdateNotes()
-    forgetCatalog()
     dir = mkdtempSync(join(tmpdir(), 'dshm-release-history-'))
+    setServedCacheRootForTests(join(dir, 'served'))
+    forgetCatalog()
   })
-  afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(async () => {
+    setServedCacheRootForTests(null)
+    await flushServedWrites()
+    vi.unstubAllGlobals()
+    rmSync(dir, { recursive: true, force: true })
+  })
 
   it('returns the target and intermediate releases, with the newer release separate', async () => {
     install()
@@ -751,7 +764,7 @@ describe('updateNotesFor — sources other than npm (#819)', () => {
       asked.push(url)
       if (url.endsWith('/dsh-plugin-updates/latest')) return new Response('no', { status: 404 })
       if (url.endsWith('updates.json')) return new Response(JSON.stringify(options.payload ?? { count: 0, updates: {} }), { status: 200 })
-      if (url.includes('dshcrate.com') || url.includes('dsh-crate.json')) {
+      if (url.includes('dshcrate.com')) {
         return new Response(JSON.stringify({ plugins: options.plugins ?? [] }), { status: 200 })
       }
       if (url.includes('registry.npmjs.org')) {
@@ -774,11 +787,17 @@ describe('updateNotesFor — sources other than npm (#819)', () => {
 
   beforeEach(() => {
     invalidateUpdateNotes()
+    dir = mkdtempSync(join(tmpdir(), 'dshm-notes-819-'))
+    setServedCacheRootForTests(join(dir, 'served'))
     forgetCatalog()
     vi.unstubAllGlobals()
-    dir = mkdtempSync(join(tmpdir(), 'dshm-notes-819-'))
   })
-  afterEach(() => { vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }) })
+  afterEach(async () => {
+    setServedCacheRootForTests(null)
+    await flushServedWrites()
+    vi.unstubAllGlobals()
+    rmSync(dir, { recursive: true, force: true })
+  })
 
   it('never asks npm about a gitee install, and points at its repository', async () => {
     writeProfile({ 'dsh-codearts-auth': GITEE })

@@ -149,6 +149,13 @@ export declare function pluginPreviousNpm(plugin: Pick<RegistryPlugin, 'name' | 
  * unconditional request. Earlier callers can still receive their own result.
  */
 export declare function forgetCatalog(): void;
+/**
+ * Drop only the in-memory snapshot, leaving the disk copy in place.
+ *
+ * Tests use this to stand in for a process restart. {@link forgetCatalog}
+ * also deletes the disk copy, which is what a user retry must do.
+ */
+export declare function resetServedMemoryForTests(): void;
 /** Every source failed (or the only one did): the message for the page, and what each source said. */
 export declare class CatalogLoadError extends Error {
     readonly sources: SourceInfo[];

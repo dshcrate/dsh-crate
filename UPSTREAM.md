@@ -157,6 +157,14 @@ npm run build:client
 - v1.86.0 的 `tests/catalogs.spec.ts` mock host 上游是 `awesome-dsh-plugin.com`，本地要改成 `dshcrate.com` 且完整 URL 是 `https://dshcrate.com/data/dsh-crate.json`
 - v1.86.0 的 `tests/sponsors-readme.spec.ts` 依赖本仓没有的 `scripts/sponsors.mjs` 与上游 README，跳过不取
 - v1.86.0 起 `brand-guard` 第 17 项的投稿断言要匹配动态三元里的字符串 `'https://dshcrate.com/submit'`，不能要求静态 `href=`
+- v1.86.1 新增 `src/catalog-served-cache.ts`：目录快照按来源 key 落盘 DSH_HOME，重启后仍先请求 origin，304 才复用；网络失败绝不能拿磁盘快照兜底。`registry.ts` 取上游时必须保留本地 `parseCatalog`（`isCrateCatalog`/`asCrateRegistry`）桥接，否则 crate 的 `entries` 载荷会被当成空目录
+- v1.86.1 的 `tests/registry.spec.ts` 按上游「china 有 npm 目录包 + 两镜像 + 跨区兜底」写（`dsh-plugin-catalog`、`mirrors.cloud.tencent.com`、5/6/4 attempts）；本地 `regions.ts` 只有官方 JSON 单源，取入后必须回贴单源断言（2 attempts、`keeps the validator for the same URL across a region switch`），并删掉 npm 包/镜像用例；served 用例的 `OFFICIAL` 是 `https://dshcrate.com/data/dsh-crate.json`
+- v1.86.1 再次带回 `tests/catalogs.spec.ts` 的 `awesome-dsh-plugin.com` mock host：本地要改成 `dshcrate.com`，完整 URL 是 `https://dshcrate.com/data/dsh-crate.json`（v1.86.0 已记过）
+- v1.86.1 的 `tests/changelog.spec.ts` 目录 mock 只匹配 `plugins.json`/`dsh-plugin-catalog`，本地目录是 `dshcrate.com/data/dsh-crate.json`，必须补上 `dshcrate.com`，否则 release-history 用例整组拿不到目录条目
+- v1.86.1 的批量回写 `dshmarket` → `dsh-crate` 会再次产生行首/对象键 `dsh-crate:` 与属性访问 `.dsh-crate`（`flows.spec.ts`、`updates.spec.ts`、`market-section.client.spec.tsx`），必须改成 `'dsh-crate':` / `['dsh-crate']`，否则 Vite 直接 PARSE_ERROR；`result.dsh-crate` 这类漏网会在运行期报 `crate is not defined`
+- v1.86.1 上游把 `market-section.client.spec.tsx` 的自身不在 Installed 断言改回 `queryByText('dsh-crate')`，会命中头部仓库链接；必须继续用 `queryByTitle('dsh-crate')`（v1.85.2 已记过）
+- v1.86.1 的 `find-plugin.ts` 提示词与错误文案用小写 `plugin market` 和中文「插件市场」，批量回写只处理大写 `Plugin Market`，取入后要手动改回「插件箱子 / plugin crate」；`routes.ts` 的 #1358 恢复失败文案同理
+- v1.86.1 的 `routes.ts` 把上游 `['dshmarket','dsh-market']` 回写成两个相同的 `'dsh-crate'`（`selfPackageName`、self-uninstall 的 `selfName`），回写后要收敛成单元素判断
 
 ## 同步后品牌自检（每次必跑）
 
@@ -183,6 +191,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-05 | v1.86.0 → v1.86.1（`7eb3cb2`） | `#1358` Desktop restore 等待新 runtime 移交（`waitForReplacement`、`runtimeDisposed`、`MAX_RUNTIME_HANDOFFS`）、`#1356` 启动修复「已超越目标版本」结算与尝试上限、`#1346` registry 无 `/latest` 回退 packument、`#1345` HTTP gate fail-closed 与 body 超时、`#1338`/`#1341` 目录 served 快照落盘、`#1350`/`#1351` 最近收录恢复仓库链接、`.npmrc` `${ENV}` 展开、routed registry 父路径凭据、dev build 归 dev channel、find-plugin 稳定 `sessionId` | 本次提交（0.6.13） | 上游文档/站点无改动；6 个保护文件逐块合并（`index.ts`/`registry.ts`/`official-desktop.ts`/`routes.ts`/`package.json`/`client.js`）；新增 `catalog-served-cache.ts` 并保留本地 `parseCatalog` 桥接；`tests/registry.spec.ts` 的 china 多源用例回贴本地单源（2 attempts、无 npm 目录包）；`catalogs`/`changelog` 目录 mock 改 `dshcrate.com`；修复批量回写产生的对象键/属性访问与 `queryByText` 误命中；`client.js` 与 `lib/` 本地重建；测试基线 4,648 通过 / 3 跳过 |
 | 2026-11-07 | v1.73.7 → v1.73.14 | 服务端与界面层整批（`cd92fa0`、`d6a4680`） | `ff4d0e7`、`fb490bd`、`f31dcd2` | 上游品牌与版本号，未采纳 |
 | 2026-11-07 | 同步后修复 | — | `d9eb738`、`004e363`、`0a6101f` | 文案被覆盖，补 e2e 断言与品牌防护 |
 | 2026-11-08 | v1.73.14 → v1.73.15 | `588b0cf`（#1140 状态 busy 与队列静默）、`4241cc9`（#1134 drain 空转）、`c798139`（#1137 bundle 已挂载包不再套 shim）、`6b946f6`（#1136 恢复补丁先写临时文件）、`d5b5271`（#1135 用户补丁 UTF-8 BOM） | `892c4fa` | `ed92edf`（仅版本号）；新增品牌串已改写为 `dsh-shelfry` |

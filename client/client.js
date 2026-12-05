@@ -4068,7 +4068,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 		* The install command shown on a plugin's card, corrected for THIS profile
 		* (#872).
 		*
-		* awesome-dsh-plugin generates the string once, for the catalog — always
+		* The catalog generator emits the string once — always
 		* `dsh plugin --profile web add <spec>` — which is right on a `web` profile
 		* and wrong on every other one. On a desktop profile it is more than wrong:
 		* the DSH CLI refuses a profile by that name, so the command as printed
@@ -17742,6 +17742,15 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 					children: t("install")
 				});
 			};
+			const repositoryLink = (p) => linksToGithub(p) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+				className: Market_module_css_default.repoMarkLink,
+				href: p.url,
+				target: "_blank",
+				rel: "noreferrer",
+				"aria-label": `${p.name} — ${t("repoLink")}`,
+				title: t("repoLink"),
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GithubRepoMark, { className: Market_module_css_default.repoMark })
+			});
 			const recentTile = (p) => {
 				const desc = p.description && (p.description[lang] || p.description.en) || "";
 				const record = recordForUrl(records, p.url);
@@ -17758,15 +17767,15 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 								trusted: p.source !== void 0,
 								className: Market_module_css_default.recentAv
 							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: Market_module_css_default.recentName,
-								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: `${Market_module_css_default.recentName} ${Market_module_css_default.nmRow}`,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
 									className: `${Market_module_css_default.nm} ${Market_module_css_default.nmButton}`,
 									title: p.name,
 									onClick: () => setConfirming(p),
 									children: pluginName(p.name, p.npm)
-								})
+								}), repositoryLink(p)]
 							}),
 							installAction(p)
 						]
@@ -17809,15 +17818,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 													onClick: () => setConfirming(p),
 													children: pluginName(p.name, p.npm)
 												}),
-												linksToGithub(p) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
-													className: Market_module_css_default.repoMarkLink,
-													href: p.url,
-													target: "_blank",
-													rel: "noreferrer",
-													"aria-label": `${p.name} — ${t("repoLink")}`,
-													title: t("repoLink"),
-													children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GithubRepoMark, { className: Market_module_css_default.repoMark })
-												}),
+												repositoryLink(p),
 												p.deprecated === true && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 													className: Market_module_css_default.depBadge,
 													children: t("deprecatedBadge")
@@ -18982,7 +18983,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 		}
 		//#endregion
 		//#region src/client/client-version.ts
-		const CLIENT_VERSION = "0.6.12";
+		const CLIENT_VERSION = "0.6.13";
 		/** Numeric x.y.z comparison; prerelease tags are ignored. null if either is not a version. */
 		function compareMarketVersions(a, b) {
 			const parse = (v) => {
@@ -19785,7 +19786,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 									className: Market_module_css_default.grow,
 									children: [
-										t("staleBanner").replace("{0}", "0.6.12").replace("{1}", version ?? ""),
+										t("staleBanner").replace("{0}", "0.6.13").replace("{1}", version ?? ""),
 										" ",
 										hostCaps.selfReload || restartEnabled && restartReachable && debuggerLatch === null ? null : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint"),
 										reloadingSelf === "failed" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [" ", reloadError !== "" ? reloadError : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint")] })
