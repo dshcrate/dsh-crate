@@ -2471,7 +2471,7 @@ describe('MarketSection (jsdom)', () => {
     })
   })
 
-  it('renders every category and finds a plugin through its second category', async () => {
+  it('renders one category on the card and finds a plugin through its second category', async () => {
     render(<MarketSection {...props()} />)
     const name = await screen.findByText('dsh-loop')
     let card: HTMLElement | null = name
@@ -2479,8 +2479,9 @@ describe('MarketSection (jsdom)', () => {
       card = card.parentElement
     }
     card = card?.parentElement ?? null
+    // 卡片只显示第一个分类；第二个分类仍然参与搜索与筛选。
     expect(within(card!).getByText('Tools')).toBeTruthy()
-    expect(within(card!).getByText('Skills')).toBeTruthy()
+    expect(within(card!).queryByText('Skills')).toBeNull()
 
     fireEvent.change(screen.getByPlaceholderText(en.searchPh), { target: { value: 'Skills' } })
     await waitFor(() => {

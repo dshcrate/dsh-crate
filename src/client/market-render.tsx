@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo } from 'reac
 import { Button, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   blockAliases,
+  cardCategory,
   catalogEntryForInstalled,
   compareInstalledRows,
   hostCompatibilityKey,
@@ -640,6 +641,8 @@ export function useMarketRender(c: MarketRenderIn) {
     const compatibilityKey = hostCompatibilityKey(p)
     const compatibility = compatibilityKey === null ? undefined : hostCompatibility[compatibilityKey]
     const hostChip = hostRequirementChip(compatibility, compatibilityKey, t)
+    // 卡片只显示一个分类：优先功能分类，没有时退回类型分类。
+    const category = cardCategory(p)
     return (
       <div key={p.url} className={blocked ? `${css.card} ${css.cardBlocked}` : css.card}>
         <div className={css.row1}>
@@ -698,11 +701,11 @@ export function useMarketRender(c: MarketRenderIn) {
             </CardTip>
             <SourceTag plugin={p} lang={lang} />
             <PinnedNote plugin={p} t={t} />
-            {pluginCategories(p).map(category => (
-              <span key={category} className={css.tag}>
+            {category !== null && (
+              <span className={css.tag}>
                 {categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category}
               </span>
-            ))}
+            )}
           </div>
           {/* Published date and a source link used to live here too — both
               redundant now that the title itself opens the repo, and the

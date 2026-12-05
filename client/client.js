@@ -3980,6 +3980,23 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			return categories;
 		}
 		/**
+		* 卡片上只显示一个分类。
+		*
+		* 功能分类由网页端按固定优先级写入，所以取第一个就是最具体的分类；没有
+		* 功能分类的条目（技能、主题、未命中标签的插件）退回类型分类。两个来源
+		* 都为空时返回 null，卡片不渲染分类标签。
+		*
+		* @param plugin - 目录条目；字段可能来自外部 JSON，逐项校验。
+		* @returns 单个分类 id，或 null。
+		*/
+		function cardCategory(plugin) {
+			const functional = plugin.functionalCategories;
+			if (Array.isArray(functional)) {
+				for (const id of functional) if (typeof id === "string" && id !== "") return id;
+			}
+			return pluginCategories(plugin)[0] ?? null;
+		}
+		/**
 		* Whether an entry's link is a GitHub repository page. Entries from an added
 		* catalog may link to any host, and the GitHub mark beside the name would
 		* be a wrong promise for those.
@@ -4395,7 +4412,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			const units = queryUnits(query, tokens);
 			return plugins.flatMap((plugin, index) => {
 				if (isMarketItself(plugin)) return [];
-				const categories = pluginCategories(plugin);
+				const categories = [...pluginCategories(plugin), ...plugin.functionalCategories ?? []];
 				if (options.category !== "all" && !categories.includes(options.category)) return [];
 				if (options.source !== void 0 && options.source !== "all" && (plugin.source?.id ?? "public") !== options.source) return [];
 				if (options.sinceDays !== void 0 && !withinDays(plugin.added, options.sinceDays)) return [];
@@ -17799,6 +17816,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 				const blocked = record !== null && (record.state === "input" || record.state === "failed");
 				const compatibilityKey = hostCompatibilityKey(p);
 				const hostChip = hostRequirementChip(compatibilityKey === null ? void 0 : hostCompatibility[compatibilityKey], compatibilityKey, t);
+				const category = cardCategory(p);
 				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					className: blocked ? `${Market_module_css_default.card} ${Market_module_css_default.cardBlocked}` : Market_module_css_default.card,
 					children: [
@@ -17897,10 +17915,10 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 										plugin: p,
 										t
 									}),
-									pluginCategories(p).map((category) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									category !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 										className: Market_module_css_default.tag,
 										children: categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category
-									}, category))
+									})
 								]
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 								className: Market_module_css_default.footActions,

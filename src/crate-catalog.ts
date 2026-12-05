@@ -25,16 +25,35 @@ const TYPE_TO_CATEGORY: Record<string, string> = {
   theme: 'theme',
 }
 
+/**
+ * 功能分类 id，顺序即顶部 chips 的展示顺序。
+ *
+ * 与类型分类是两个维度：类型回答「它是什么形态」，功能分类回答「它解决
+ * 什么问题」。网页端按这个顺序写入 `fc`，客户端取第一个作为卡片分类。
+ */
+const FUNCTIONAL_IDS = ['mcp', 'ai', 'efficiency', 'memory', 'ui'] as const
+const KNOWN_FUNCTIONAL = new Set<string>(FUNCTIONAL_IDS)
+
+/** 功能分类的本地化标签。 */
+const FUNCTIONAL_LABELS: Record<string, Record<string, string>> = {
+  mcp: { zh: 'MCP与集成', en: 'MCP & Integrations' },
+  ai: { zh: 'AI与模型', en: 'AI & Models' },
+  efficiency: { zh: '效率与快捷', en: 'Efficiency' },
+  memory: { zh: '会话与记忆', en: 'Sessions & Memory' },
+  ui: { zh: '界面增强', en: 'Interface' },
+}
+
 /** 分类的本地化标签；主题分类让插件端的主题页有内容可筛。 */
 const CATEGORY_LABELS: Record<string, Record<string, string>> = {
   plugin: { zh: '插件', en: 'Plugins' },
   skill: { zh: '技能', en: 'Skills' },
   theme: { zh: '主题', en: 'Themes' },
+  ...FUNCTIONAL_LABELS,
   other: { zh: '其他', en: 'Other' },
 }
 
-/** 分类字典的输出顺序：插件、技能、主题、其他。 */
-const CATEGORY_ORDER = ['plugin', 'skill', 'theme', 'other'] as const
+/** 分类字典的输出顺序：类型分类、功能分类，其他放最后。 */
+const CATEGORY_ORDER = ['plugin', 'skill', 'theme', ...FUNCTIONAL_IDS, 'other'] as const
 
 /** `i` 字段的唯一合法形态：owner/repo。 */
 const REPO_PATH_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u
@@ -97,11 +116,15 @@ export function asCratePlugin(entry: unknown): RegistryPlugin | null {
   if (name === '') return null
   const npm = npmFromCommand(row.cmd)
   const text = typeof row.d === 'string' ? row.d.trim() : ''
+  const category = categoryOf(row.t)
+  // 功能分类只作用于普通插件；技能与主题已有自己的类型分类。
+  const functionalCategories = category === 'plugin' ? functionalCategoriesOf(row.fc) : []
   return {
     name,
     owner: repo.slice(0, repo.indexOf('/')),
     url: `https://github.com/${repo}`,
-    category: categoryOf(row.t),
+    category,
+    ...(functionalCategories.length > 0 ? { functionalCategories } : {}),
     description: { zh: text, en: text },
     npm,
     stars: starCountOf(row.s),
@@ -162,6 +185,24 @@ export function categoryOf(type: unknown): string {
 }
 
 /**
+ * 解析 crate 条目的功能分类 `fc`。
+ *
+ * 输入来自外部 JSON，只接受已知 id；输出按固定优先级排序，重复项只保留
+ * 一次。非数组、非字符串与未知 id 一律忽略，不抛错。
+ *
+ * @param value - crate 条目的 `fc` 字段，来源不可信。
+ * @returns 已知功能分类 id，按固定顺序；无有效值时返回空数组。
+ */
+export function functionalCategoriesOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const present = new Set<string>()
+  for (const item of value) {
+    if (typeof item === 'string' && KNOWN_FUNCTIONAL.has(item)) present.add(item)
+  }
+  return FUNCTIONAL_IDS.filter(id => present.has(id))
+}
+
+/**
  * 从安装命令里取出 npm 包名。
  *
  * 命令形如 `dsh plugin --profile web add @scope/name@1.2.3`；版本号与 tag 都要
@@ -209,6 +250,7 @@ function categoriesOf(plugins: readonly RegistryPlugin[]): Record<string, Record
     const category = plugin.category
     if (typeof category === 'string') used.add(category)
     else for (const id of category) used.add(id)
+    for (const id of plugin.functionalCategories ?? []) used.add(id)
   }
   const categories: Record<string, Record<string, string>> = {}
   for (const id of CATEGORY_ORDER) {

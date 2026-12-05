@@ -48,6 +48,11 @@ export interface RegistryPlugin {
   compatibilityRevision?: string
   /** One legacy category id or several category ids. */
   category: string | string[]
+  /**
+   * 功能分类 id（多标签）；仅普通插件有值。
+   * 顶部筛选按全部标签匹配，卡片只取第一个展示。
+   */
+  functionalCategories?: string[]
   description?: LocalizedText
   stars?: number | null
   starsCheckedAt?: string | null
@@ -111,6 +116,26 @@ export function pluginCategories(plugin: Pick<RegistryPlugin, 'category'>): stri
     categories.push(value)
   }
   return categories
+}
+
+/**
+ * 卡片上只显示一个分类。
+ *
+ * 功能分类由网页端按固定优先级写入，所以取第一个就是最具体的分类；没有
+ * 功能分类的条目（技能、主题、未命中标签的插件）退回类型分类。两个来源
+ * 都为空时返回 null，卡片不渲染分类标签。
+ *
+ * @param plugin - 目录条目；字段可能来自外部 JSON，逐项校验。
+ * @returns 单个分类 id，或 null。
+ */
+export function cardCategory(plugin: Pick<RegistryPlugin, 'category' | 'functionalCategories'>): string | null {
+  const functional = plugin.functionalCategories
+  if (Array.isArray(functional)) {
+    for (const id of functional) {
+      if (typeof id === 'string' && id !== '') return id
+    }
+  }
+  return pluginCategories(plugin)[0] ?? null
 }
 
 /**
@@ -985,7 +1010,7 @@ export function visiblePlugins(plugins: RegistryPlugin[], options: ListQuery): R
   const units = queryUnits(query, tokens)
   const scored = plugins.flatMap((plugin, index) => {
     if (isMarketItself(plugin)) return []
-    const categories = pluginCategories(plugin)
+    const categories = [...pluginCategories(plugin), ...(plugin.functionalCategories ?? [])]
     if (options.category !== 'all' && !categories.includes(options.category)) return []
     if (options.source !== undefined && options.source !== 'all' && (plugin.source?.id ?? 'public') !== options.source) return []
     if (options.sinceDays !== undefined && !withinDays(plugin.added, options.sinceDays)) return []

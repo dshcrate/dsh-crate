@@ -10,6 +10,11 @@ export interface RegistryPlugin {
     url: string;
     /** One legacy category id or several category ids. */
     category: string | string[];
+    /**
+     * 功能分类 id（多标签）；仅普通插件有值。
+     * `category` 继续只表示类型，卡片与详情页的标签渲染不受影响。
+     */
+    functionalCategories?: string[];
     description: Record<string, string>;
     npm?: string | null;
     tarball?: string | null;

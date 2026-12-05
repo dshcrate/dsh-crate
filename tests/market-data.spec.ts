@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  entryForDep, installCommandFor, extractReadmeImageCandidates, extractReadmeImages, formatCount, groupSwitchState, installedForCatalog, installedStateTag, isInstalled, isMarketItself, localizeBilingual, localizeBilingualList, looksTerminal, matchInstalledName, orderedCategories, pageItems, pluginCategories, pluginName, pluginScreenshotCandidates, pluginsForFavorites, previewDimensionScore, rankThemeScreenshots, releaseNotesHttpsImage, resetGithubRouting, resetScreenshotsCache, safeScreenshots, sanitizeReleaseNotesBody, staleFavoriteUrls, themePlugins, visiblePlugins, sourceLabel, sourceErrorText, loadedSources, isPublicImageHost, safeIcon, humanOutput, failureText, catalogEntryForInstalled, profileBlockedText, profileBlockStillHolds } from '../src/client/market-data.ts'
+  cardCategory, entryForDep, installCommandFor, extractReadmeImageCandidates, extractReadmeImages, formatCount, groupSwitchState, installedForCatalog, installedStateTag, isInstalled, isMarketItself, localizeBilingual, localizeBilingualList, looksTerminal, matchInstalledName, orderedCategories, pageItems, pluginCategories, pluginName, pluginScreenshotCandidates, pluginsForFavorites, previewDimensionScore, rankThemeScreenshots, releaseNotesHttpsImage, resetGithubRouting, resetScreenshotsCache, safeScreenshots, sanitizeReleaseNotesBody, staleFavoriteUrls, themePlugins, visiblePlugins, sourceLabel, sourceErrorText, loadedSources, isPublicImageHost, safeIcon, humanOutput, failureText, catalogEntryForInstalled, profileBlockedText, profileBlockStillHolds } from '../src/client/market-data.ts'
 import { imageAllowed, orgPolicy, setOrgPolicy } from '../src/client/org-policy.ts'
 import type { RegistryPlugin, ScreenshotCandidate, ScreenshotRejection } from '../src/client/market-data.ts'
 
@@ -563,6 +563,19 @@ describe('discover list (visiblePlugins)', () => {
     expect(visiblePlugins(CATALOG, { category: 'skill', query: '', lang: 'en', sort: 'x' }).map(p => p.name)).toEqual(['dsh-loop'])
     expect(visiblePlugins(CATALOG, { category: 'tool', query: 'notify', lang: 'en', sort: 'x' }).map(p => p.name)).toEqual(['dsh-notify'])
     expect(visiblePlugins(CATALOG, { category: 'ghost-cat', query: '', lang: 'en', sort: 'x' })).toEqual([])
+  })
+
+  it('filters by functional categories without changing type categories', () => {
+    const catalog = [
+      plugin({ name: 'mcp-a', category: 'plugin', functionalCategories: ['mcp', 'ui'] }),
+      plugin({ name: 'ui-a', category: 'plugin', functionalCategories: ['ui'] }),
+      plugin({ name: 'plain', category: 'plugin' }),
+    ]
+    const names = (category: string): string[] =>
+      visiblePlugins(catalog, { category, query: '', lang: 'en', sort: 'x' }).map(p => p.name)
+    expect(names('mcp')).toEqual(['mcp-a'])
+    expect(names('ui')).toEqual(['mcp-a', 'ui-a'])
+    expect(names('plugin')).toEqual(['mcp-a', 'ui-a', 'plain'])
   })
 
   it('searches category ids and every localized category label', () => {
@@ -1475,5 +1488,24 @@ describe('images under the organization\'s policy', () => {
     setOrgPolicy({ comments: false })
     expect(orgPolicy()).toEqual({ externalImages: true, comments: false, sponsors: true, selfUpdate: true, submitUrl: null })
     expect(imageAllowed('https://anywhere.example/a.png')).toBe(true)
+  })
+})
+
+describe('cardCategory', () => {
+  it('有多个功能分类时只取第一个', () => {
+    expect(cardCategory(plugin({ functionalCategories: ['mcp', 'ai', 'ui'] }))).toBe('mcp')
+  })
+
+  it('没有功能分类时退回类型分类', () => {
+    expect(cardCategory(plugin({ category: ['theme'] }))).toBe('theme')
+    expect(cardCategory(plugin({ category: 'skill' }))).toBe('skill')
+  })
+
+  it('功能分类里的非字符串项被跳过，继续看下一个', () => {
+    expect(cardCategory(plugin({ functionalCategories: [42 as unknown as string, 'ui'] }))).toBe('ui')
+  })
+
+  it('两类分类都为空时返回 null', () => {
+    expect(cardCategory(plugin({ category: [] }))).toBeNull()
   })
 })

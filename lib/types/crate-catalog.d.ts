@@ -28,6 +28,16 @@ export declare function asCratePlugin(entry: unknown): RegistryPlugin | null;
  */
 export declare function categoryOf(type: unknown): string;
 /**
+ * 解析 crate 条目的功能分类 `fc`。
+ *
+ * 输入来自外部 JSON，只接受已知 id；输出按固定优先级排序，重复项只保留
+ * 一次。非数组、非字符串与未知 id 一律忽略，不抛错。
+ *
+ * @param value - crate 条目的 `fc` 字段，来源不可信。
+ * @returns 已知功能分类 id，按固定顺序；无有效值时返回空数组。
+ */
+export declare function functionalCategoriesOf(value: unknown): string[];
+/**
  * 从安装命令里取出 npm 包名。
  *
  * 命令形如 `dsh plugin --profile web add @scope/name@1.2.3`；版本号与 tag 都要

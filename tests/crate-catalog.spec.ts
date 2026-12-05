@@ -10,6 +10,7 @@ import {
   asCratePlugin,
   asCrateRegistry,
   categoryOf,
+  functionalCategoriesOf,
   isCrateCatalog,
   npmFromCommand,
   stripSpecVersion,
@@ -99,6 +100,31 @@ describe('asCrateRegistry', () => {
     expect(Object.keys(registry.categories)).toEqual(['plugin', 'skill', 'theme', 'other'])
     expect(registry.categories.plugin).toEqual({ zh: '插件', en: 'Plugins' })
     expect(registry.categories.theme).toEqual({ zh: '主题', en: 'Themes' })
+  })
+
+  it('把功能分类放在独立字段，类型分类保持不变', () => {
+    const plugin = asCratePlugin({ ...FULL_ENTRY, fc: ['ui', 'mcp', 'mcp', 'ghost'] })
+    expect(plugin?.category).toBe('plugin')
+    expect(plugin?.functionalCategories).toEqual(['mcp', 'ui'])
+  })
+
+  it('技能与主题不接收功能分类', () => {
+    expect(asCratePlugin({ ...FULL_ENTRY, t: 'skill', fc: ['mcp'] })?.functionalCategories).toBeUndefined()
+    expect(asCratePlugin({ ...FULL_ENTRY, t: 'theme', fc: ['ui'] })?.functionalCategories).toBeUndefined()
+  })
+
+  it('功能分类参与分类字典，排在类型之后、其他之前', () => {
+    const registry = asCrateRegistry({
+      ...CATALOG,
+      entries: [
+        { ...FULL_ENTRY, n: 'a', i: 'o/a', fc: ['ui', 'mcp'] },
+        { ...FULL_ENTRY, n: 'b', i: 'o/b', t: 'skill', fc: ['ai'] },
+        { ...FULL_ENTRY, n: 'c', i: 'o/c', t: 'unknown' },
+      ],
+    })
+    expect(Object.keys(registry.categories)).toEqual(['plugin', 'skill', 'mcp', 'ui', 'other'])
+    expect(registry.categories.mcp).toEqual({ zh: 'MCP与集成', en: 'MCP & Integrations' })
+    expect(registry.categories.other).toEqual({ zh: '其他', en: 'Other' })
   })
 
   it('跳过脏条目但保留可用条目', () => {
@@ -204,6 +230,23 @@ describe('categoryOf', () => {
     expect(categoryOf('skin')).toBe('other')
     expect(categoryOf(undefined)).toBe('other')
     expect(categoryOf(42)).toBe('other')
+  })
+})
+
+describe('functionalCategoriesOf', () => {
+  it('只保留已知 id，按固定顺序去重', () => {
+    expect(functionalCategoriesOf(['ui', 'mcp', 'ai', 'mcp', 'ghost'])).toEqual(['mcp', 'ai', 'ui'])
+  })
+
+  it('非数组、空数组与无命中都返回空数组', () => {
+    expect(functionalCategoriesOf(undefined)).toEqual([])
+    expect(functionalCategoriesOf('mcp')).toEqual([])
+    expect(functionalCategoriesOf([])).toEqual([])
+    expect(functionalCategoriesOf(['unknown'])).toEqual([])
+  })
+
+  it('非字符串项被忽略而不是抛错', () => {
+    expect(functionalCategoriesOf([42, null, 'memory', undefined])).toEqual(['memory'])
   })
 })
 
