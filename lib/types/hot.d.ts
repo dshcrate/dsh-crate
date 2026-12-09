@@ -520,6 +520,37 @@ hostDirectory?: string | null): Promise<string[]>;
  */
 export declare function bundleLayerTargets(profileDir: string, bundles: Iterable<string>, hostDirectory?: string | null): Set<string>;
 /**
+ * The same answer with the NAME OF THE BUNDLE that mounts each package.
+ *
+ * The installed list needs the owner, not just the verdict: pnpm's
+ * auto-install-peers writes a plugin's host peers into the profile as
+ * dependencies (every plugin with a `@deepseek-ai/dsh-client-*` peer does
+ * this), and the bundles the host ships mount those very packages under row
+ * ids of their own (#1367). Such a package is provided by the bundle layer,
+ * not installed by the user, so the market must not offer it a card with
+ * 停用/卸载 — the profile does not decide whether it loads.
+ *
+ * First bundle wins for a shared target: the market only needs one honest
+ * answer to "who provides this", and the boot mounts the first layer that
+ * names it.
+ */
+export declare function bundleLayerTargetOwners(profileDir: string, bundles: Iterable<string>, hostDirectory?: string | null): Map<string, string>;
+/**
+ * The packages a bundle DECLARES as its own dependency or peer, mapped to
+ * that bundle.
+ *
+ * The sibling of `bundleLayerTargetOwners`, for the packages a bundle patch
+ * never names: `@deepseek-ai/dsh-client-ui-dockkit` is a plain dependency of
+ * `@deepseek-ai/dsh-web-app`, so no row mounts it and the owner map misses
+ * it — the installed list then keeps a card that reads "installed, not
+ * active" for a library the host needs (#1367). Ownership, not scope, is the
+ * criterion either way: only the in-box bundles are ever passed here, so a
+ * community plugin's own dependencies stay the user's business.
+ *
+ * First bundle wins, same as by-name ownership.
+ */
+export declare function bundleDeclaredDependencyOwners(profileDir: string, bundles: Iterable<string>, hostDirectory?: string | null): Map<string, string>;
+/**
  * Row ids and package names the user's own patch layer (cordis.patch.yml)
  * already contains. Line-wise scan on purpose: the file may hold structures
  * the market's strict patch parser rejects, but any mention of a row id or

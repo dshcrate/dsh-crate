@@ -60,10 +60,14 @@ export interface RegistryPlugin {
   githubReleaseDownloads?: number | null
   githubReleaseDownloadsCheckedAt?: string | null
   /**
-   * npm downloads in the last 30 days, when the entry has a published
-   * package. Absent means "no npm package" — a coverage gap, not a zero.
+   * Registry downloads in the last 30 days (npm + npmmirror when available),
+   * when the entry has a published package. Absent means "no npm package" —
+   * a coverage gap, not a zero.
    */
   downloads?: number | null
+  /** Optional 30-day breakdown between npmjs.org and registry.npmmirror.com. */
+  downloadsNpm?: number | null
+  downloadsNpmmirror?: number | null
   /** Source-reported download window; absent dates must not be inferred. */
   downloadsStart?: string | null
   downloadsEnd?: string | null
@@ -514,6 +518,8 @@ export interface ActivationInfo {
   hot: boolean
   /** Set when this package is a library another installed plugin pulled in (#634). */
   dependencyOf?: string
+  /** The bundle that mounts this package by name — host-provided, not the profile's call (#1367). */
+  hostProvided?: string
   /** Loaded by the user's own setup, which the market cannot see (#813). */
   loadedByProfile?: true
   /** Explicit dsh.kind library, without a plugin surface. */

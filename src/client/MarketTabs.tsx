@@ -32,6 +32,7 @@ import type { MarketOperationsCtx } from './market-operations.ts'
 import type { MarketSectionProps } from './market-types.ts'
 import { useAiSearch } from './AiSearch.tsx'
 import { AiRecommend } from './AiRecommend.tsx'
+import { useDirectoryPickerAvailable } from './host-directory-picker.ts'
 
 type MarketGoneNoticeCtx = { props: MarketSectionProps }
   & Pick<MarketStateCtx, 'reconnecting' | 'setReconnectRound' | 't'>
@@ -42,6 +43,57 @@ type MarketGoneNoticeCtx = { props: MarketSectionProps }
  * do: each one is there only while there is more to see in its direction.
  */
 const RECENT_AUTOPLAY_MS = 10_000
+
+/**
+ * Compute card-aligned horizontal scroll stops for the "Recently added" strip
+ * so every autoplay tick and arrow click lands flush on a whole card boundary
+ * and wraps back to 0 after `ceil(N / perPage)` turns.
+ */
+export function recentPageStops(row: HTMLElement): number[] {
+  const max = Math.max(0, row.scrollWidth - row.clientWidth)
+  if (max <= 2) return [0]
+
+  const tiles = Array.from(row.children).filter((node): node is HTMLElement => node instanceof HTMLElement)
+  const first = tiles[0]
+  if (first !== undefined && first.offsetWidth > 0) {
+    const origin = first.offsetLeft
+    const lefts = tiles.map(tile => Math.max(0, tile.offsetLeft - origin))
+    const cardW = first.offsetWidth
+    const stride = lefts.length > 1 && lefts[1]! > 0 ? lefts[1]! : cardW
+    const gap = Math.max(0, stride - cardW)
+    const perPage = Math.max(1, Math.round((row.clientWidth + gap) / stride))
+    const stops: number[] = []
+    for (let i = 0; i < lefts.length; i += perPage) {
+      const target = Math.min(lefts[i]!, max)
+      if (stops.length === 0 || target > stops[stops.length - 1]! + 2) stops.push(target)
+      if (target >= max - 2) break
+    }
+    if (stops.length === 0) return [0]
+    if (stops[stops.length - 1]! < max - 2) stops.push(max)
+    return stops
+  }
+
+  // Fallback when child geometry is unavailable (e.g. jsdom without layout).
+  const step = Math.max(1, row.clientWidth)
+  const stops: number[] = [0]
+  for (let pos = step; pos < max - 2; pos += step) stops.push(pos)
+  if (stops[stops.length - 1]! < max - 2) stops.push(max)
+  return stops
+}
+
+export function nextRecentPageStop(row: HTMLElement, direction: 1 | -1, wrap = false): number {
+  const stops = recentPageStops(row)
+  const current = row.scrollLeft
+  if (direction === 1) {
+    const next = stops.find(stop => stop > current + 2)
+    if (next !== undefined) return next
+    return wrap ? 0 : stops[stops.length - 1]!
+  }
+  for (let i = stops.length - 1; i >= 0; i -= 1) {
+    if (stops[i]! < current - 2) return stops[i]!
+  }
+  return 0
+}
 
 function RecentArrows({ rowRef, t }: { rowRef: RefObject<HTMLDivElement | null>; t: (key: 'recentPrev' | 'recentNext') => string }) {
   const [edges, setEdges] = useState({ left: false, right: false })
@@ -86,8 +138,8 @@ function RecentArrows({ rowRef, t }: { rowRef: RefObject<HTMLDivElement | null>;
       if (held || document.hidden) return
       const max = row.scrollWidth - row.clientWidth
       if (max <= 2) return
-      if (row.scrollLeft >= max - 2) row.scrollTo({ left: 0, behavior })
-      else row.scrollBy({ left: row.clientWidth * 0.85, behavior })
+      const target = nextRecentPageStop(row, 1, true)
+      row.scrollTo({ left: target, behavior })
     }, RECENT_AUTOPLAY_MS)
     return () => {
       clearInterval(timer)
@@ -102,7 +154,8 @@ function RecentArrows({ rowRef, t }: { rowRef: RefObject<HTMLDivElement | null>;
     const row = rowRef.current
     if (row === null) return
     setRound(value => value + 1)
-    row.scrollBy({ left: direction * row.clientWidth * 0.85, behavior: 'smooth' })
+    const behavior: ScrollBehavior = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    row.scrollTo({ left: nextRecentPageStop(row, direction, false), behavior })
   }
   return (
     <span className={css.recentArrows}>
@@ -168,25 +221,33 @@ export function MarketGoneNotice({ c }: { c: MarketGoneNoticeCtx }) {
 type BackupTabCtx = { props: MarketSectionProps }
   & Pick<MarketStateCtx,
     'autoBackup' | 'backupBusy' | 'fileInputRef' | 'gistBusy' | 'gistId' | 'gistMessage' |
-    'gistMode' | 'gistOk' | 'gistResult' | 'gistToken' | 'presetOpen' | 'rememberPassword' |
+    'gistMode' | 'gistOk' | 'gistResult' | 'gistToken' | 'hostDirectoryPicker' | 'presetOpen' | 'rememberPassword' |
     'setAutoBackup' | 'setBackupMessage' | 'setGistId' | 'setGistMode' | 'setGistToken' |
     'setPresetOpen' | 'setRememberPassword' | 'setWebdavNeedsPassword' | 'setWebdavPassword' |
     'setWebdavSaved' | 'setWebdavUrl' | 'setWebdavUser' | 't' | 'webdavNeedsPassword' |
     'webdavPassword' | 'webdavUrl' | 'webdavUser'>
   & Pick<MarketInstallCtx, 'downloadFile'>
   & Pick<MarketGroupsBackupCtx,
-    'openExportPicker' | 'previewBackup' | 'runGist' | 'runWebdav'>
+    'localBackupDir' | 'localBackupHasFile' | 'localBackupLastAt' | 'localPickerOpen' |
+    'openExportPicker' | 'previewBackup' | 'runGist' | 'runLocalBackup' | 'runWebdav' |
+    'saveLocalBackupDir' | 'setLocalBackupDir' | 'setLocalPickerOpen'>
   & Pick<MarketRenderCtx, 'labelledCheckbox'>
 
 export function BackupTab({ c }: { c: BackupTabCtx }) {
   const {
     autoBackup, backupBusy, downloadFile, fileInputRef, gistBusy, gistId, gistMessage, gistMode,
-    gistOk, gistResult, gistToken, labelledCheckbox, openExportPicker, presetOpen, previewBackup,
-    rememberPassword, runGist, runWebdav, setAutoBackup, setBackupMessage, setGistId, setGistMode,
-    setGistToken, setPresetOpen, setRememberPassword, setWebdavNeedsPassword, setWebdavPassword,
-    setWebdavSaved, setWebdavUrl, setWebdavUser, t, webdavNeedsPassword, webdavPassword, webdavUrl,
-    webdavUser,
+    gistOk, gistResult, gistToken, hostDirectoryPicker, labelledCheckbox, localBackupDir,
+    localBackupHasFile, localBackupLastAt, localPickerOpen, openExportPicker, presetOpen,
+    previewBackup, rememberPassword, runGist, runLocalBackup, runWebdav, saveLocalBackupDir,
+    setAutoBackup, setBackupMessage, setGistId, setGistMode, setGistToken, setLocalBackupDir,
+    setLocalPickerOpen, setPresetOpen, setRememberPassword, setWebdavNeedsPassword,
+    setWebdavPassword, setWebdavSaved, setWebdavUrl, setWebdavUser, t, webdavNeedsPassword,
+    webdavPassword, webdavUrl, webdavUser,
   } = c
+  const canPickFolder = useDirectoryPickerAvailable(hostDirectoryPicker)
+  const localLastLabel = localBackupLastAt !== null && Number.isFinite(Date.parse(localBackupLastAt))
+    ? new Date(localBackupLastAt).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : null
   return (
     <div className={css.backupGrid}>
       <section className={css.backupCard}>
@@ -223,6 +284,60 @@ export function BackupTab({ c }: { c: BackupTabCtx }) {
             }}
           />
         </div>
+        <hr className={css.backupDivider} />
+        <div className={css.backupSubhead}>{t('localFolderTitle')}</div>
+        <p>{t('localFolderHint')}</p>
+        <div className={css.backupDirRow}>
+          <Input
+            className={css.backupInput}
+            icon={<IconFolderOpen16 size={14} />}
+            value={localBackupDir}
+            placeholder={t('localFolderPlaceholder')}
+            onChange={e => setLocalBackupDir(e.target.value)}
+          />
+          {canPickFolder && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={backupBusy}
+              onClick={() => setLocalPickerOpen(true)}
+            >{t('chooseFolder')}</Button>
+          )}
+        </div>
+        <div className={css.backupActions}>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={backupBusy || localBackupDir.trim() === ''}
+            onClick={() => runLocalBackup('backup')}
+          >{backupBusy ? t('backupWorking') : t('localFolderSave')}</Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={backupBusy || localBackupDir.trim() === ''}
+            onClick={() => runLocalBackup('restore')}
+          >{t('localFolderRestore')}</Button>
+        </div>
+        {(localLastLabel !== null || localBackupHasFile) && (
+          <p className={css.backupMeta}>
+            {localLastLabel !== null
+              ? t('localFolderLastSaved').replace('{0}', localLastLabel)
+              : t('localFolderHasFile')}
+          </p>
+        )}
+        {canPickFolder && hostDirectoryPicker?.render({
+          open: localPickerOpen,
+          busy: backupBusy,
+          onPicked: (path) => {
+            setLocalPickerOpen(false)
+            saveLocalBackupDir(path)
+          },
+          onCancel: () => setLocalPickerOpen(false),
+          onError: (message) => {
+            setLocalPickerOpen(false)
+            setBackupMessage(message)
+          },
+        })}
       </section>
       <section className={css.backupCard}>
         <h3>{t('webdav')}</h3>

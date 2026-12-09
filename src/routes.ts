@@ -28,7 +28,7 @@ import { BundleError, extractBundle, isInsideOfflineRoot, MAX_BUNDLE_BYTES, type
 import { settingsNamespaceState } from './settings.ts'
 import { statePath } from './state.ts'
 import {
-  buildEnvFromUnknown, cleanHotDir, forgetInstalled, hotMount, hotMountFailure, hotUnmount, isLiveFiber, listHotMounts, listLiveHotMounts, resetHotState,
+  buildEnvFromUnknown, bundleDeclaredDependencyOwners, bundleLayerTargetOwners, cleanHotDir, forgetInstalled, hotMount, hotMountFailure, hotUnmount, isLiveFiber, listHotMounts, listLiveHotMounts, resetHotState,
   MAX_BLOCKED, MAX_BLOCKED_NAME, MAX_FAVORITES, MAX_NOTE, MAX_UPDATE_EXEMPT,
   mountClientOnlyDeps, purgeMarketState, readMarketState, recordInstalled, recordUpdated, writeMarketState,
   type BrokenReason, type MarketState,
@@ -98,7 +98,12 @@ import { resolveDshHome } from './home-paths.ts'
 import { asHmr, claimInstance, reloadSelf, selfReloadReply, type SelfReloadOutcome } from './self-reload.ts'
 import { readTelemetryState, sendOpened, setTelemetryEnabled, startHeartbeat, type HeartbeatOptions } from './telemetry.ts'
 import { clearWebdavSecret, readWebdavSecret, webdavSecretFor, writeWebdavSecret } from './webdav-secret.ts'
-import { detectedDebugger, detectedSupervisor, restartAllowed, scheduleRestart, servingPort, trustedRestartRequest, trustedDownloadRequest, trustedSelfUninstallRequest, selfUninstallReachableFrom, type RecoveryHandoffConfig, restartReachableFrom } from './restart.ts'
+import {
+  clearLocalBackupConfig, LocalBackupError, readLocalBackupConfig, readLocalBackupState,
+  readLocalFolderBackup, saveLocalBackupDir, writeLocalFolderBackup,
+} from './local-backup.ts'
+import { currentActionCardBridge, setActionCardBridge, type ActionCardBridge } from './action-cards.ts'
+import { detectedDebugger, detectedSupervisor, restartAllowed, scheduleRestart, servingPort, trustedRestartRequest, trustedDownloadRequest, trustedLocalFolderRequest, trustedSelfUninstallRequest, selfUninstallReachableFrom, type RecoveryHandoffConfig, restartReachableFrom } from './restart.ts'
 import type { RecoveryPlugin } from './recovery.ts'
 import { activationAfterReplace, brokenClientBundles, bundlePatchIsEmpty, checkClientBundle, defaultHostRuntimeFacts, findUnservedConfigNamespaces, hasHostHalf, hostPeerGate, isDeclaredLibraryDsh, newlyBrokenBundles, peerGateRemedy, verifyActivation } from './verify.ts'
 import {
@@ -585,7 +590,8 @@ function blockedBuilds(result: { ignoredBuilds?: unknown; stdout: string; stderr
  * refusal for a git dependency, which is the other code the approval path can
  * clear.
  */
-function failedOnBlockedBuilds(result: { exitCode: number | null; stdout: string; stderr: string }): boolean {
+function failedOnBlockedBuilds(result: { exitCode: number | null; stdout: string; stderr: string; ignoredBuilds?: readonly string[] }): boolean {
+  if (Array.isArray(result.ignoredBuilds) && result.ignoredBuilds.length > 0) return true
   const code = classifyPnpmFailure(`${result.stderr}\n${result.stdout}`, result.exitCode)?.code
   return code === 'ignored-builds' || code === 'git-prepare-not-allowed'
 }
@@ -778,7 +784,9 @@ export function mountMarketRoutes(
     journal: drainJournal,
     bootId: BOOT_ID,
     log: (level, event, detail) => logEvent(level, event, detail),
-    abortMutation: () => commands.cancelActive(),
+    abortMutation: reason => reason === 'dispose' && commands.cancelForDispose !== undefined
+      ? commands.cancelForDispose()
+      : commands.cancelActive(),
   })
   /**
    * Whether this host runs pnpm itself and so takes the market's own options
@@ -4312,6 +4320,61 @@ export function mountMarketRoutes(
 
     registerRoute({
       kind: 'exact',
+      path: '/dsh-crate/local-backup',
+      handler: async (request, response) => {
+        if (request.method === 'GET') {
+          if (!sameOrigin(request) || !trustedLocalFolderRequest(request)) {
+            return sendJson(response, 403, { error: 'local folder backup is limited to same-origin local requests' })
+          }
+          return sendJson(response, 200, readLocalBackupState())
+        }
+        if (request.method !== 'POST') {
+          response.writeHead(405, { allow: 'GET, POST' })
+          response.end()
+          return
+        }
+        if (!sameOrigin(request) || !trustedLocalFolderRequest(request)) {
+          return sendJson(response, 403, { error: 'local folder backup is limited to same-origin local requests' })
+        }
+        try {
+          const read = await readAdmittedJsonBody<{ action?: unknown; dir?: unknown }>(request, response)
+          if (!read.ok) return
+          const body = read.value
+          if (body.action === 'clear-dir') {
+            clearLocalBackupConfig()
+            return sendJson(response, 200, { ok: true, dir: null, hasFile: false, lastBackupAt: null })
+          }
+          if (body.action === 'save-dir') {
+            const state = saveLocalBackupDir(body.dir)
+            return sendJson(response, 200, { ok: true, ...state })
+          }
+          const dir = typeof body.dir === 'string' && body.dir.trim() !== ''
+            ? body.dir.trim()
+            : readLocalBackupConfig()?.dir ?? ''
+          if (body.action === 'backup') {
+            const written = writeLocalFolderBackup(dir, createProfileBackup(config.profile, activeProfileDir))
+            logEvent('info', 'local-backup', `wrote backup to ${written.file}`)
+            return sendJson(response, 200, { ok: true, ...written, hasFile: true })
+          }
+          if (body.action === 'restore') {
+            const loaded = readLocalFolderBackup(dir)
+            return sendJson(response, 200, { ok: true, dir: loaded.dir, file: loaded.file, backup: loaded.backup })
+          }
+          sendJson(response, 400, { error: 'invalid local backup action' })
+        } catch (error) {
+          const status = error instanceof LocalBackupError ? 400 : 500
+          const message = error instanceof Error ? error.message : String(error)
+          logEvent('error', 'local-backup', `local folder backup failed — ${message}`)
+          sendJson(response, status, {
+            error: message,
+            ...(error instanceof LocalBackupError ? { code: error.code } : {}),
+          })
+        }
+      },
+    }),
+
+    registerRoute({
+      kind: 'exact',
       path: '/dsh-crate/webdav',
       handler: async (request, response) => {
         if (request.method === 'GET') {
@@ -4889,7 +4952,7 @@ export function mountMarketRoutes(
         // the dsh CLI) that state.json never sees.
         const patch = readUserPatchState(userPatchPath)
         const patchFlags = packagePatchFlags(host, activeProfileDir, Object.keys(installed), patch)
-        const activation: Record<string, ReturnType<typeof verifyActivation>> = {}
+        const activation: Record<string, ReturnType<typeof verifyActivation> & { hostProvided?: string }> = {}
         const live = liveNames()
         // Read once for the whole list: a per-package answer would re-read
         // every other package's manifest.
@@ -4917,6 +4980,32 @@ export function mountMarketRoutes(
         // says so (#696). Reported as off, unless it is live right now — a
         // hot mount from this session still runs until the next restart.
         const unbundled = unbundledPackages(Object.keys(installed), installedManifests, live)
+        // Where the bundles the HOST ships mount a package by name.
+        // pnpm's auto-install-peers writes a plugin's host peers into the
+        // profile as dependencies — every plugin with a
+        // `@deepseek-ai/dsh-client-*` peer pulls those in — and the bundles the
+        // host ships mount the very same packages under row ids of their own
+        // (#1367). Such a package is the bundle layer's, not the user's: a
+        // card here offers 停用/卸载 for something the profile does not decide
+        // whether to load, and the boot deliberately mounts no client-only
+        // shim over it (#1137). Fold it out with the libraries instead.
+        //
+        // Only the in-box bundles may claim a package: every community bundle
+        // mounts ITSELF by name in its own patch, so scanning the whole
+        // `dsh.profile.bundles` list would mark each user plugin as provided by
+        // itself and fold all of them out of the list. `profileBundleSet` is
+        // the second belt for that: a package the user composed as a bundle is
+        // never "host provided", whatever a layer's rows say.
+        const profileBundles = readProfileBundles(activeProfileDir)
+        const profileBundleSet = new Set(profileBundles)
+        const hostBundles = profileBundles.filter(bundle => INBOX_BUNDLES.has(bundle))
+        const hostBundleOwners = bundleLayerTargetOwners(activeProfileDir, hostBundles)
+        // A package those bundles DECLARE rather than mount — `dsh-client-ui-dockkit`
+        // is a plain dependency of `@deepseek-ai/dsh-web-app`, so no row names it
+        // and the owner map above misses it, leaving a card that reads
+        // "installed, not active" for a library the host itself needs (#1367).
+        // Same answer, second source: who declares it.
+        const hostBundleDependencies = bundleDeclaredDependencyOwners(activeProfileDir, hostBundles)
         for (const name of Object.keys(installed)) {
           const manifest = installedManifests.get(name) as { dsh?: { kind?: unknown; bundle?: unknown; client?: unknown } } | null | undefined
           const result = activationAfterReplace(
@@ -4936,11 +5025,20 @@ export function mountMarketRoutes(
           // The dsh surface is what keeps a real plugin out of this: `inert`
           // also covers a plugin that simply is not wired into the running
           // composition, and one plugin depending on another is ordinary.
-          const owner = dependencyOwners[name]
+          const owner = dependencyOwners[name] ?? hostBundleDependencies.get(name)
           activation[name] = result.state === 'inert'
             && owner !== undefined && !declaresDshSurface(name)
             ? { ...result, dependencyOf: owner }
             : result
+          // Named separately from `dependencyOf` (#634): that one answers "a
+          // plugin here pulled this in", this one "the bundle layer mounts it
+          // under a row id of its own". Both fold out of the card list, but a
+          // live bundle-mounted package is not a library and must not borrow
+          // the library's wording.
+          const hostBundle = profileBundleSet.has(name) ? undefined : hostBundleOwners.get(name)
+          if (hostBundle !== undefined && activation[name].dependencyOf === undefined && !SELF_NAMES.has(name)) {
+            activation[name] = { ...activation[name], hostProvided: hostBundle }
+          }
         }
         const diagnostics = diagnosePackageManifests([...installedManifests].map(([packageName, manifest]) => ({
           packageName,
@@ -6865,6 +6963,7 @@ export function mountMarketRoutes(
           return
         }
         let switchedCheckout: string | undefined
+        let updateLanded = false
         try {
           const read = await readAdmittedJsonBody<{
             name?: unknown
@@ -6924,7 +7023,7 @@ export function mountMarketRoutes(
             const policy = getPolicy()
             if (SELF_NAMES.has(name) && !policy.selfUpdate) {
               logEvent('warn', 'update-rejected', `${name}: self-update disabled by policy`)
-              sendJson(response, 403, { error: '你的组织已关闭插件市场自更新 / your organization has disabled plugin market self-updates' })
+              sendJson(response, 403, { error: '你的组织已关闭插件箱子自更新 / your organization has disabled plugin market self-updates' })
               return
             }
             if (policy.allow !== null && policy.allow.length === 0) {
@@ -8252,6 +8351,7 @@ export function mountMarketRoutes(
               rollbackUnavailable?: string
             } | undefined
             if (ok) {
+              updateLanded = true
               invalidateUpdates()
               // Remembered, not just reported: the listing recomputes
               // activation on every page load and would otherwise call this
@@ -8263,11 +8363,17 @@ export function mountMarketRoutes(
               const staleModule = wasLive && result.liveSwap !== true
               if (staleModule) replacedWhileLive.add(name)
               else replacedWhileLive.delete(name)
-              activation = {
-                [name]: activationAfterReplace(
-                  verifyActivation(config.profile, name, liveNames(), activeProfileDir, disabled.has(name)),
-                  staleModule,
-                ),
+              if (!disposed) {
+                try {
+                  activation = {
+                    [name]: activationAfterReplace(
+                      verifyActivation(config.profile, name, liveNames(), activeProfileDir, disabled.has(name)),
+                      staleModule,
+                    ),
+                  }
+                } catch {
+                  // The host disposed this market context while reloading the updated plugin (#1360).
+                }
               }
               const after = assessProfile(config.profile, activeProfileDir)
               const risks = introducedRisks(compatibilityBefore, after)
@@ -8365,7 +8471,11 @@ export function mountMarketRoutes(
             // Same rule as the install route (#754): a failure that merely
             // MENTIONS a skipped build is not a failure ABOUT one, and offering
             // to approve it sends the user to press a button that cannot help.
-            const ignoredBuilds = ok || cancelled || !failedOnBlockedBuilds(result) ? undefined : blockedBuilds(result)
+            const ignoredBuilds = cancelled
+              ? undefined
+              : ok
+                ? (Array.isArray(result.ignoredBuilds) && result.ignoredBuilds.length > 0 ? [...result.ignoredBuilds] : undefined)
+                : failedOnBlockedBuilds(result) ? blockedBuilds(result) : undefined
             if (ok) clearBrokenPlugin(name)
             // #1093: the same leftover rows, on the update side. The old
             // version's `minimumReleaseAgeExclude` row outlives the update and
@@ -8531,6 +8641,10 @@ export function mountMarketRoutes(
           const message = error instanceof Error ? error.message : String(error)
           if (!inProbe()) host.logger?.warn(`[dsh-crate] update failed: ${message}`)
           logEvent('error', 'update', `route error: ${message}`)
+          if (updateLanded && disposed) {
+            sendJson(response, 200, { ok: true, marketReloaded: true })
+            return
+          }
           sendJson(response, 500, { error: message })
         } finally {
           if (switchedCheckout !== undefined) startCheckoutRepair(switchedCheckout)
@@ -9282,7 +9396,7 @@ export function mountMarketRoutes(
             // must add to them, never replace them. The bare name authorizes
             // it on pnpm 10.26+ and 11.0–11.5; the key pnpm printed, when it
             // printed one, is what the others match.
-            const refused = printedBuildKeys.has(name)
+            const refused = printedBuildKeys.has(name) || commandRuntime?.hasPendingBuild?.(name) === true
             const printedKeys = printedKeysFor(name)
             if (keys.length > 0 || refused) {
               packages.push(name, ...keys, ...printedKeys)
@@ -9294,6 +9408,7 @@ export function mountMarketRoutes(
           }
           pendingRollbacks.clear()
           const approved = setAllowBuilds(config.profile, packages, activeProfileDir)
+          commandRuntime?.approveBuilds?.(requested)
           logEvent('info', 'approve-builds', `allowed build scripts: ${approved.join(', ')}`)
           sendJson(response, 200, { ok: true, approved })
         } catch (error) {
@@ -10458,6 +10573,24 @@ export function mountMarketRoutes(
     })),
   ]
 
+  /**
+   * Undo the module-level state and timers created before the route table.
+   *
+   * `buildRouteTable()` throws when another plugin already owns a path, and the
+   * host then treats this mount as failed: it never calls the disposer below.
+   * Anything set up in the body before the table therefore has to be released
+   * here too, or it outlives a market that never finished starting (#1364).
+   */
+  const releasePreamble = (): void => {
+    updateNotifications.dispose()
+    // Release Agent maintenance holds before the routes disappear. This is the
+    // disposer half of the single-finally + disposer guarantee (#411): an
+    // unloaded market must never leave an Agent parked behind a hold.
+    drainCoordinator.dispose()
+    setBuildEnvSource(previousBuildEnvSource)
+    configurePersistentLog(null)
+  }
+
   let disposers: (() => void)[]
   try {
     disposers = buildRouteTable()
@@ -10467,28 +10600,58 @@ export function mountMarketRoutes(
     // after the market is stopped (answering 401 instead of 404), and the
     // next start collides with the market's own leftovers — only a host
     // restart cleared it (#1309).
+    //
+    // The routes are not the only thing that stays live: the background update
+    // check keeps its 30s timer (it went on querying and writing to the
+    // profile's `log.ndjson` past DISPOSED, once a minute, until the host
+    // exited) and the persistent log stayed bound to this profile, so the next
+    // mount inherited a log owned by a market that had already failed. Both
+    // are released by the same code the disposer runs, not a second copy of it
+    // that can drift (#1364).
+    releasePreamble()
     for (const dispose of [...settledRoutes].reverse()) dispose()
+    void Promise.all([discoveryManifests.dispose(), githubDiscoveryManifests.dispose()])
     throw error
   }
 
+  const actionCardBridge: ActionCardBridge = {
+    readInstalled: () => readInstalled(config.profile, activeProfileDir),
+    installByUrl: async (url: string) => {
+      const syntheticSource = {
+        headers: { host: '127.0.0.1', origin: 'http://127.0.0.1' },
+        socket: { remoteAddress: '127.0.0.1' },
+      } as unknown as IncomingMessage
+      const { status, payload } = await invokeLegacy('/dsh-crate/install', syntheticSource, 'POST', { url })
+      const body = (payload !== null && typeof payload === 'object' ? payload : {}) as {
+        ok?: unknown; hot?: unknown; restartRequired?: unknown; error?: unknown
+      }
+      if (status >= 200 && status < 300 && body.ok === true) {
+        return {
+          ok: true,
+          hot: body.hot === true,
+          restartRequired: body.restartRequired === true || body.hot === false,
+        }
+      }
+      return {
+        ok: false,
+        error: typeof body.error === 'string' && body.error !== '' ? body.error : `HTTP ${status}`,
+      }
+    },
+  }
+  setActionCardBridge(actionCardBridge)
   startCheckoutRepair()
   const stopHeartbeat = startHeartbeat(telemetryOptions)
   instanceClaim = claimInstance(marketVersion())
   return async () => {
     disposed = true
+    if (currentActionCardBridge() === actionCardBridge) setActionCardBridge(null)
     instanceClaim?.release()
     if (swappingSelf) forgetMarketVersion()
     resetHotState()
     stopHeartbeat()
     checkoutRepairRound = undefined
     if (checkoutRepairTimer !== undefined) clearTimeout(checkoutRepairTimer)
-    updateNotifications.dispose()
-    // Release Agent maintenance holds before the routes disappear. This is the
-    // disposer half of the single-finally + disposer guarantee (#411): an
-    // unloaded market must never leave an Agent parked behind a hold.
-    drainCoordinator.dispose()
-    setBuildEnvSource(previousBuildEnvSource)
-    configurePersistentLog(null)
+    releasePreamble()
     for (const dispose of disposers) dispose()
     await Promise.all([discoveryManifests.dispose(), githubDiscoveryManifests.dispose()])
   }

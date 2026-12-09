@@ -206,6 +206,18 @@ npm run build:client
 - `fc` 的顺序就是卡片显示顺序：网页端规则顺序、插件端 `FUNCTIONAL_IDS`、`CATEGORY_ORDER` 三处必须一致，改一处要三处同改
 - 数据里的标签大小写/中英混杂，网页端映射必须 `trim().toLowerCase()`；标签来自采集 topics，不要用描述正文猜分类
 - 上线顺序：网页端每日构建先产出 `fc`，插件端再发版；如果顺序反过来，新插件只会显示原 4 类，不会报错
+- v1.87.1 是大版本（56 文件、+4699/−215）：`official-desktop.ts`、`routes.ts`、`index.ts`、`registry.ts` 改动量大，必须以上游为基底逐块回贴本地身份（`SELF_NAMES`、符号槽、`statePath`、`/dsh-crate/*`）
+- v1.87.1 新增 `src/action-cards.ts` 与 `src/local-backup.ts`：品牌回写要覆盖 action-card 的 `name`/`provider`/提示词，以及本地备份状态路径 `<DSH_HOME>/dsh-crate/local-backup.json`
+- v1.87.1 新增本地文件夹备份路由 `/dsh-crate/local-backup`，与既有 `/dsh-crate/backup`、`/dsh-crate/webdav` 并存；`market-groups-backup.ts` 里的上游 `/dsh-market/local-backup` 必须回写，否则请求 404
+- v1.87.1 上游测试新增大量 `/dsh-market/install`、`/dsh-market/update`、`/dsh-market/installed` stub 与 `it.each(['dshmarket','dsh-market'])`；回写后必须检查重复别名，测试否则报 `no route`
+- v1.87.1 起 `src/client/market-data.ts` 与 `market-render.tsx` 已在保护清单：上游新增的下载量拆分、`hostProvided`、`hostBusyNames` 只能逐块合并，并保留 `functionalCategories` / `cardCategory` 单分类
+- v1.87.1 的 `package.json` 只改了 peer `@deepseek-ai/dsh-settings`（增加 `^0.2.3-alpha.1`）与版本号；本地保留 `dsh-crate` 身份与 0.6.x 版本
+- v1.87.1 的 `telemetry/*`、`site/privacy*`、`SECURITY.md`、`.github/workflows/ci.yml`、`package-lock.json` 按既有规则跳过；本地 CI/遥测/站点文档不跟上游
+- v1.87.1 新增日文 action-card 文案用 `プラグインマーケット`、英文用 `check in Market`，`brand-guard` 只校验 `ja.nav`，取入后要手动改成 `プラグインボックス` / `Plugin Crate`
+- 以下上游原样函数超过 50 行，登记豁免，不因行数规则拆分（拆分会让后续同步冲突扩大，保持上游结构）：
+  - `src/action-cards.ts` `registerMarketActionCards`（约 128 行）
+  - `src/client/ActionCardBody.tsx` `MarketActionCardBody`（约 120 行）
+  - `src/local-backup.ts` `readLocalFolderBackup`（约 69 行）
 
 ## 同步后品牌自检（每次必跑）
 
@@ -233,6 +245,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-09 | v1.86.1 → v1.87.1（`116d506`） | v1.87.0：适配 DSH 0.2.2/0.2.3 宿主 API（`pluginChanges`、`pendingBuilds`/`approvedBuilds`、原生 Action Cards、Format 1 市场索引）、本地文件夹备份 #1336、npm+npmmirror 下载量拆分、最近收录整卡轮播吸附、宿主 bundle 折叠 #1367、Desktop/update/drain 修复 #1354/#1357/#1360/#1362/#1364；v1.87.1：#1375 action-card skill provider schema 回退修复 | 本次提交（0.6.15） | 上游 tag 的 `ci` 仅 `web-e2e (windows-latest, 0.2.2-rc.5)` 失败，`release` 成功、main CI 绿；16 个文件跟随、其余逐块合并；新增 `action-cards.ts`、`local-backup.ts` 与客户端组件；品牌回写覆盖 action-card 名称/provider、`<DSH_HOME>/dsh-crate/local-backup.json`、`/dsh-crate/local-backup` 与 locales 新键；保留 0.6.14 功能分类契约；跳过 `telemetry/*`、`site/privacy*`、`SECURITY.md`、`.github/workflows/ci.yml`、`package-lock.json`；测试基线 4,710 通过 / 3 跳过 |
 | 2026-12-05 | v1.86.0 → v1.86.1（`7eb3cb2`） | `#1358` Desktop restore 等待新 runtime 移交（`waitForReplacement`、`runtimeDisposed`、`MAX_RUNTIME_HANDOFFS`）、`#1356` 启动修复「已超越目标版本」结算与尝试上限、`#1346` registry 无 `/latest` 回退 packument、`#1345` HTTP gate fail-closed 与 body 超时、`#1338`/`#1341` 目录 served 快照落盘、`#1350`/`#1351` 最近收录恢复仓库链接、`.npmrc` `${ENV}` 展开、routed registry 父路径凭据、dev build 归 dev channel、find-plugin 稳定 `sessionId` | 本次提交（0.6.13） | 上游文档/站点无改动；6 个保护文件逐块合并（`index.ts`/`registry.ts`/`official-desktop.ts`/`routes.ts`/`package.json`/`client.js`）；新增 `catalog-served-cache.ts` 并保留本地 `parseCatalog` 桥接；`tests/registry.spec.ts` 的 china 多源用例回贴本地单源（2 attempts、无 npm 目录包）；`catalogs`/`changelog` 目录 mock 改 `dshcrate.com`；修复批量回写产生的对象键/属性访问与 `queryByText` 误命中；`client.js` 与 `lib/` 本地重建；测试基线 4,648 通过 / 3 跳过 |
 | 2026-11-07 | v1.73.7 → v1.73.14 | 服务端与界面层整批（`cd92fa0`、`d6a4680`） | `ff4d0e7`、`fb490bd`、`f31dcd2` | 上游品牌与版本号，未采纳 |
 | 2026-11-07 | 同步后修复 | — | `d9eb738`、`004e363`、`0a6101f` | 文案被覆盖，补 e2e 断言与品牌防护 |

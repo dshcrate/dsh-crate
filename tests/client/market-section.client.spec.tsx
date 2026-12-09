@@ -4341,6 +4341,33 @@ describe('MarketSection (jsdom)', () => {
     expect(screen.queryByText('zustand')).toBeNull()
   })
 
+  it('does not list a package the host bundle mounts as a plugin card (#1367)', async () => {
+    // pnpm's auto-install-peers writes the host's own `@deepseek-ai/dsh-client-*`
+    // packages into the profile as dependencies, and the host's bundles mount
+    // those same packages. The card that used to appear for one offered
+    // 停用/卸载 for something the profile does not decide whether to load.
+    stubFetch({
+      '/dsh-crate/installed': {
+        profile: 'web',
+        installed: { 'dsh-loop': '^1.0.0', '@deepseek-ai/dsh-client-ui-goal': '^1.0.0' },
+        live: [], disabled: [],
+        activation: {
+          'dsh-loop': { state: 'live', hot: true, bundle: true, reasons: ['live via its bundle patch'] },
+          '@deepseek-ai/dsh-client-ui-goal': {
+            state: 'live', hot: true, bundle: false,
+            hostProvided: '@deepseek-ai/dsh-web-app',
+            reasons: ['live via the client-only shim'],
+          },
+        },
+      },
+    })
+    render(<MarketSection {...props()} />)
+    await screen.findByText('dsh-loop')
+    fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
+    await screen.findByText(en.installedDependencyNote.replace('{0}', '1'))
+    expect(screen.queryByText('@deepseek-ai/dsh-client-ui-goal')).toBeNull()
+  })
+
   it('a stale update response arms the Update-now button (#22 flow)', async () => {
     stubFetch({
       '/dsh-crate/installed': { profile: 'web', installed: { 'dsh-loop': '^1.0.0' }, live: [] },
@@ -12072,9 +12099,8 @@ describe('recently added Discover row (#780)', () => {
       render(<MarketSection {...props()} />)
       const row = (await screen.findByRole('region', { name: en.recentlyAdded })).querySelector<HTMLElement>('#dshm-recent-grid')!
       const tick = () => act(() => { vi.advanceTimersByTime(10_000) })
-      tick(); expect(calls).toEqual(['by510'])
-      tick(); expect(calls).toEqual(['by510', 'by510']) // reaches the end (left = 600)
-      tick(); expect(calls.at(-1)).toBe('to0') // wraps to the start
+      tick(); expect(calls).toEqual(['to600']) // full viewport page to the end (left = 600)
+      tick(); expect(calls).toEqual(['to600', 'to0']) // wraps back to the start
       calls.length = 0
       fireEvent.mouseEnter(row); tick(); tick(); expect(calls).toEqual([])
       fireEvent.mouseLeave(row); tick(); expect(calls).toHaveLength(1)
@@ -12289,10 +12315,11 @@ describe('recently added Discover row (#780)', () => {
     expect(row).not.toContain('overflow:hidden')
     expect(row).toContain('scrollbar-width:thin')
     expect(row).not.toContain('scrollbar-width:none')
+    expect(row).toContain('scroll-snap-type:x mandatory')
     const tiles = rule('recentRow > *')
     expect(tiles).toContain('flex:0 0 auto')
-    expect(tiles).toContain('/ 2.6)')
-    expect(tiles).toContain('min-width:260px')
+    expect(tiles).toContain('calc((100% - 16px) / 3)')
+    expect(tiles).toContain('scroll-snap-align:start')
     const collapsed = rule('recentRow.recentCollapsed')
     expect(collapsed).toContain('overflow:hidden')
   })
