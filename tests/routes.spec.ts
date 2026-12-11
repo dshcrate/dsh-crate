@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -463,6 +463,12 @@ describe('body validation — 400 contracts', () => {
       expect(jsonBody(await read()).registry).toEqual(original)
       const first = jsonBody(await read('?page=0'))
       expect(first).toMatchObject({ page: 0, pages: 3, snapshot: expect.any(String) })
+      const validations = registry.mock.calls.length
+      const warmFirst = jsonBody(await read('?page=0'))
+      // Every new page-zero request still revalidates the source. Only a
+      // confirmed identical server catalog object reuses the paging token.
+      expect(registry.mock.calls.length).toBe(validations + 1)
+      expect(warmFirst).toEqual(first)
       const next = { ...original, updated: 'next', plugins: [...plugins].reverse() }
       registry.mockResolvedValue(next)
       const newer = jsonBody(await read('?page=0'))
@@ -968,6 +974,88 @@ describe('POST /dsh-crate/startup-repair/dismiss (#1333)', () => {
       expect((await hit(desktop, path, post(path, invalid))).status).toBe(400)
     }
     expect(dismissStartupRepair).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /dsh-crate/remove-declaration (#1278)', () => {
+  const path = '/dsh-crate/remove-declaration'
+
+  it('drops both declarations, keeps patch rows and package files, and records the removal across restart', async () => {
+    writeProfile(['missing-plugin', 'other-plugin'])
+    writeBundle('missing-plugin', { entries: [] })
+    const leftover = join(dir, 'node_modules', 'missing-plugin', 'package.json')
+    const patch = join(dir, 'cordis.patch.yml')
+    const patchText = '- insert:\n    - id: missing-row\n      name: missing-plugin\n'
+    writeFileSync(patch, patchText)
+    writeMarketState(dir, { disabled: new Set(['missing-plugin', 'other-plugin']), groups: {}, groupOrder: [] })
+    const commands = vi.fn<PluginCommandRuntime['runPlugin']>()
+    routes = mount({ runPlugin: commands } as PluginCommandRuntime).routes
+
+    const res = await hit(routes, path, post(path, { name: 'missing-plugin' }))
+    expect(res.status).toBe(200)
+    expect(res.json()).toEqual({ ok: true, dropped: true, patchRowsLeft: true })
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))).toEqual({
+      name: 'web-profile', dependencies: { 'other-plugin': '^1.0.0' },
+      dsh: { profile: { bundles: ['other-plugin'] } },
+    })
+    expect(readFileSync(patch, 'utf8')).toBe(patchText)
+    expect(existsSync(leftover)).toBe(true)
+    expect(commands).not.toHaveBeenCalled()
+    expect(readMarketState(dir).disabled).toEqual(new Set(['other-plugin']))
+    const installedPath = '/dsh-crate/installed'
+    const installed = await hit(mount().routes, installedPath, { method: 'GET', url: installedPath })
+    expect(jsonBody(installed).brokenPlugins).toEqual({
+      'missing-plugin': { spec: '^1.0.0', reason: 'declaration-removed', at: expect.any(String) },
+    })
+    expect((await hit(routes, path, post(path, { name: 'missing-plugin' }))).status).toBe(400)
+  })
+
+  it('allows a bundle-only declaration and directs loadable plugins to Uninstall', async () => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      dependencies: { 'live-plugin': '^2.0.0' },
+      dsh: { profile: { bundles: ['bundle-only', 'live-plugin'] } },
+    }))
+    const live = join(dir, 'node_modules', 'live-plugin')
+    mkdirSync(live, { recursive: true })
+    writeFileSync(join(live, 'package.json'), JSON.stringify({ name: 'live-plugin', main: 'index.js' }))
+    writeFileSync(join(live, 'index.js'), '')
+    const conflict = await hit(routes, path, post(path, { name: 'live-plugin' }))
+    expect(conflict.status).toBe(409)
+    expect(jsonBody(conflict).error).toMatch(/uninstall.*卸载/i)
+
+    expect((await hit(routes, path, post(path, { name: 'bundle-only' }))).status).toBe(200)
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))).toEqual({
+      dependencies: { 'live-plugin': '^2.0.0' }, dsh: { profile: { bundles: ['live-plugin'] } },
+    })
+    expect(readMarketState(dir).brokenPlugins).toMatchObject({ 'bundle-only': { spec: '', reason: 'declaration-removed' } })
+  })
+
+  it('requires a same-origin POST and refuses invalid names and the market itself', async () => {
+    writeProfile(['dsh-crate', '@deepseek-ai/dsh-base'])
+    const manifest = join(dir, 'package.json')
+    const before = readFileSync(manifest, 'utf8')
+    const get = await hit(routes, path, { method: 'GET', url: path })
+    expect(get.status).toBe(405)
+    expect(get.headers.allow).toBe('POST')
+    expect((await hit(routes, path, { ...post(path, { name: 'dsh-crate' }), origin: 'https://other.example' })).status).toBe(403)
+    for (const body of [null, {}, { name: '../plugin' }, { name: 'dsh-crate' }, { name: '@deepseek-ai/dsh-base' }]) {
+      expect((await hit(routes, path, post(path, body))).status).toBe(400)
+    }
+    expect(readFileSync(manifest, 'utf8')).toBe(before)
+  })
+
+  it('restores the declarations if the removal notice cannot be saved', async () => {
+    writeProfile(['missing-plugin'])
+    const statePath = join(dir, '.dsh-crate', 'state.json')
+    mkdirSync(statePath, { recursive: true })
+
+    expect((await hit(routes, path, post(path, { name: 'missing-plugin' }))).status).toBe(500)
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))).toMatchObject({
+      dependencies: { 'missing-plugin': '^1.0.0' },
+      dsh: { profile: { bundles: ['missing-plugin'] } },
+    })
+    rmdirSync(statePath)
+    expect((await hit(routes, path, post(path, { name: 'missing-plugin' }))).status).toBe(200)
   })
 })
 

@@ -2284,6 +2284,56 @@ describe('install flow', () => {
     expect(hot.failNext).toBe(false)
   })
 
+  it('adopts a loader entry, never the market\'s own hot record, on reinstall (#1317)', async () => {
+    // (b) in the issue: the adopt check read `liveNames()`, which STARTS from
+    // `listLiveHotMounts()` — the market's memory of what IT mounted. When that
+    // record outlives the loader entries it describes (a recomposition dropped
+    // them), an install adopted a loader entry that did not exist: `hot=true`,
+    // no bundle in `ctx.loader.entries()`, and nothing that would ever mount
+    // one. Adoption has to be decided on the loader's own evidence.
+    bed.dispose()
+    fake.npm['dsh-loop'] = { latest: '1.0.0', versions: { '1.0.0': { manifest: { dsh: {}, main: 'lib/index.js' }, artifacts: ['lib/index.js'] } } }
+    bed = createTestbed({ hostReplayWaitMs: 0 })
+    // The market mounted this package earlier in this process; the loader holds
+    // no entry for it now (`loaderEntries` empty is the replayed-away state).
+    hot.mounts.push('dsh-loop')
+    hot.failNext = true
+    const r = await bed.dispatch('POST', '/dsh-crate/install', { url: 'https://github.com/o/dsh-loop' })
+    expect(r.status).toBe(200)
+    // Consuming `failNext` proves a fresh hotMount was attempted; a mount that
+    // fails must not be reported hot just because the record says it is up.
+    expect(hot.failNext).toBe(false)
+    expect(r.json.hot).toBe(false)
+  })
+
+  it('does not keep reporting an adopted entry live after a later replay drops it (#1317)', async () => {
+    // (a) in the issue: the host's own replay mounted the entry, the install
+    // adopted it and answered hot=true, and a later recomposition took the
+    // entry away again. The install reply is a moment-in-time verdict, but the
+    // installed list must not keep promising live: adoption leaves no market
+    // record behind, so every later read is answered by the loader again.
+    bed.dispose()
+    fake.npm['dsh-loop'] = { latest: '1.0.0', versions: { '1.0.0': { manifest: { dsh: {}, main: 'lib/index.js' }, artifacts: ['lib/index.js'] } } }
+    bed = createTestbed({ hostReplayWaitMs: 5000 })
+    const adoptedEntry = { options: { id: 'dsh-loop', name: 'dsh-loop' } as never, fiber: {}, update: vi.fn() }
+    const replay = setTimeout(() => {
+      bed.loaderEntries.push(adoptedEntry)
+    }, 600)
+    try {
+      const r = await bed.dispatch('POST', '/dsh-crate/install', { url: 'https://github.com/o/dsh-loop' })
+      expect(r.status).toBe(200)
+      expect(r.json.hot).toBe(true)
+      expect(hot.mounts).not.toContain('dsh-loop')
+
+      // The later recomposition: the loader no longer holds the adopted row.
+      bed.loaderEntries.splice(bed.loaderEntries.indexOf(adoptedEntry), 1)
+      const listed = await bed.dispatch('GET', '/dsh-crate/installed')
+      expect(listed.json.activation['dsh-loop'].state).not.toBe('live')
+    } finally {
+      clearTimeout(replay)
+    }
+  })
+
   it('waits for the profile watcher to drop the uninstalled entry before uninstall returns (#1317)', async () => {
     bed.dispose()
     fake.repos['github:o/dsh-patchy'] = {
@@ -3805,15 +3855,27 @@ describe('update flow — no npm publishing required', () => {
       expect(adds).toHaveLength(2)
     })
 
-    it('says the time is unknown rather than inventing one', async () => {
+    it.each([
+      'sometime-yesterday',
+      'undefined, within the minimumReleaseAge cutoff (2026-11-18T04:56:47.000Z)',
+      '2026-02-30T04:56:47.000Z',
+    ])('reports an unverified wait on the first failure and later refusal (#1363): %s', async publishedAt => {
       advanceNpmLatest('1.2.0')
       const adds: string[][] = []
-      desktopRefusing(() => refusal('sometime-yesterday'), adds)
+      desktopRefusing(() => refusal(publishedAt), adds)
       pinInLockfile()
-      expect((await bed.dispatch('POST', '/dsh-crate/update', { name: 'dsh-loop' })).status).toBe(502)
+      const first = await bed.dispatch('POST', '/dsh-crate/update', { name: 'dsh-loop' })
+      expect(first.status).toBe(502)
+      expect(String(first.json.error)).toContain('无法确认安全等待期结束时间')
+      expect(String(first.json.error)).toContain('发布时间信息可能缺失')
+      expect(String(first.json.error)).toContain('dsh-mobile-plugin@0.5.71')
+      expect(String(first.json.error)).toContain('不是你要装的这个插件')
+      expect(String(first.json.error)).toContain('请导出日志反馈')
       const second = await bed.dispatch('POST', '/dsh-crate/update', { name: 'dsh-loop' })
       expect(second.status).toBe(409)
-      expect(String(second.json.error)).toContain('时间未知')
+      expect(String(second.json.error)).toContain('发布时间信息可能缺失')
+      expect(String(second.json.error)).toContain('waiting alone may not help')
+      expect(String(second.json.error)).not.toContain('Updates wait until')
       expect(second.json.profileBlocked).toMatchObject({ name: 'dsh-mobile-plugin', readyAt: null })
       expect(adds).toHaveLength(1)
     })

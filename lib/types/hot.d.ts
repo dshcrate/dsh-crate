@@ -128,6 +128,13 @@ export interface PatchScan {
     blocker: PatchBlocker | null;
     /** The key that stopped the scan, when there is one to name. */
     key?: string;
+    /**
+     * For a `disabled`/`enabled` row, whether the patch leaves that row off.
+     * Undefined when the value is not a literal (`!!js …`): the scan cannot
+     * evaluate an expression, and guessing "switched off" there is how
+     * `disabled: false` came to read as "that row stays off" (#1382).
+     */
+    off?: boolean;
 }
 export declare function scanPatch(patchText: string): PatchScan;
 /**
@@ -135,7 +142,7 @@ export declare function scanPatch(patchText: string): PatchScan;
  * cause and what happens next. Shared by the hot mount and the activation
  * verdict so the two cannot drift apart on the same fact again.
  */
-export declare function patchBlockerReason(blocker: PatchBlocker, key?: string): string;
+export declare function patchBlockerReason(blocker: PatchBlocker, key?: string, off?: boolean): string;
 /**
  * Wipe leftover hot-mount inputs; call once when the market host starts.
  * `state.json` (disable choices + groups) deliberately survives.
@@ -345,7 +352,7 @@ export interface BrokenPlugin {
     /** When the market removed the declaration (ISO 8601). */
     at: string;
 }
-export type BrokenReason = 'incomplete-build-locked' | 'incomplete-build-cancelled';
+export type BrokenReason = 'incomplete-build-locked' | 'incomplete-build-cancelled' | 'declaration-removed';
 /** Upper bound on bookmarked catalog URLs kept in state.json (#414). */
 export declare const MAX_FAVORITES = 500;
 /** Upper bound on blocked package names kept in state.json (#657). */

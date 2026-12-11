@@ -383,6 +383,31 @@ function props() {
   }
 }
 
+describe('an update that drops rows it never targeted (#1384)', () => {
+  it('names the plugins that lost their start-up row instead of reporting a plain success', async () => {
+    // The host's in-place update rewrote dsh.profile.bundles and left 17
+    // bystanders without a row while every other check passed. The market
+    // already sees that (#720) and writes it to the log — and to the answer —
+    // but the row said only "updated": the first sign of trouble was a plugin
+    // missing after the next start.
+    stubFetch({
+      '/dsh-crate/installed': { profile: 'desktop', installed: { 'dsh-loop': '1.0.0', 'dsh-manual': '0.21.1' }, live: [] },
+      '/dsh-crate/updates': { updates: { 'dsh-loop': {
+        kind: 'npm', current: '1.0.0', latest: '1.2.0', updateAvailable: true,
+      } } },
+      '/dsh-crate/status': { active: false, busy: false, pnpm: true, boot: 'boot-1', installed: { 'dsh-loop': '1.2.0', 'dsh-manual': '0.21.1' } },
+      '/dsh-crate/update': { ok: true, changed: ['dsh-loop'], droppedBundles: ['dsh-manual'] },
+    })
+    render(<MarketSection {...props()} preferredSubsectionId="installed" />)
+    fireEvent.click(await screen.findByRole('button', { name: `${en.update} v1.2.0` }))
+    const note = await screen.findByText(new RegExp(en.bundleRowsLostNote.split('{0}')[0]!.trim()))
+    expect(note.textContent).toContain('dsh-manual')
+    // Still a success: no failure banner. Naming a bystander's loss must not
+    // turn the run into an error.
+    expect(screen.queryByText(new RegExp(en.updateFail))).toBeNull()
+  })
+})
+
 describe('/find-plugin installation source (#1290)', () => {
   const sameName = { ...REGISTRY.plugins[0]!, owner: 'same-name-fork', url: 'https://github.com/same-name-fork/dsh-loop', npm: '@same-name-fork/dsh-loop' }
   const pick = { ...sameName, why: 'Fits this task', categories: ['Tools'], description: 'Selected repo', downloads: null }
@@ -2471,7 +2496,7 @@ describe('MarketSection (jsdom)', () => {
     })
   })
 
-  it('renders one category on the card and finds a plugin through its second category', async () => {
+  it('renders every category and finds a plugin through its second category', async () => {
     render(<MarketSection {...props()} />)
     const name = await screen.findByText('dsh-loop')
     let card: HTMLElement | null = name
@@ -2479,8 +2504,8 @@ describe('MarketSection (jsdom)', () => {
       card = card.parentElement
     }
     card = card?.parentElement ?? null
-    // 卡片只显示第一个分类；第二个分类仍然参与搜索与筛选。
     expect(within(card!).getByText('Tools')).toBeTruthy()
+    // 本仓卡片只显示一个分类标签（cardCategory），第二个分类只用于筛选。
     expect(within(card!).queryByText('Skills')).toBeNull()
 
     fireEvent.change(screen.getByPlaceholderText(en.searchPh), { target: { value: 'Skills' } })
@@ -3317,7 +3342,7 @@ describe('MarketSection (jsdom)', () => {
 
   it('routes update-notes images through raw candidates instead of connecting directly (#1070)', () => {
     setGithubRoutes({ raw: ['https://bad.example', 'https://good.example', null], avatar: [null] })
-    const src = 'https://raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/shot.png'
+    const src = 'https://raw.githubusercontent.com/dshcrate/dshcrate/main/shot.png'
     const first = render(<GithubRoutedImg src={src} alt="shot" />)
     let img = first.container.querySelector('img')!
     expect(img.src).toContain(`https://bad.example/${src}`)
@@ -3530,7 +3555,7 @@ describe('MarketSection (jsdom)', () => {
       expect(screen.queryByRole('button', { name: new RegExp(en.updateAll) })).toBeNull()
     })
 
-    it('says the time is unknown when the server does not know it', async () => {
+    it('shows an unverified safety check, not a countdown, when the end is unknown (#1363)', async () => {
       stubFetch({
         '/dsh-crate/installed': { profile: 'desktop', installed: { 'dsh-loop': '^1.0.0' }, live: [] },
         '/dsh-crate/updates': { updates: { 'dsh-loop': row({ profileBlocked: { ...blocked, readyAt: null } }) } },
@@ -3538,7 +3563,11 @@ describe('MarketSection (jsdom)', () => {
       render(<MarketSection {...props()} />)
       await screen.findByText('dsh-loop')
       fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
-      expect(await screen.findByText(/has passed the safety wait \(time unknown\)/)).toBeTruthy()
+      expect(await screen.findByText(/Publication time or the safety-wait duration could not be verified.*Export the log/)).toBeTruthy()
+      expect(screen.getByText('Update blocked')).toBeTruthy()
+      expect(screen.queryByText(en.profileBlockedBeside)).toBeNull()
+      expect(screen.queryByRole('button', { name: rowUpdateName })).toBeNull()
+      expect(screen.queryByRole('button', { name: new RegExp(en.updateAll) })).toBeNull()
     })
 
     it('does not start queued updates while the wait holds, and says why', async () => {
@@ -3644,7 +3673,7 @@ describe('MarketSection (jsdom)', () => {
       // The batch stopped at the refusal, as before.
       expect(sent()).toEqual(['dsh-w'])
       fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
-      expect(await screen.findByText(en.profileBlockedBeside)).toBeTruthy()
+      expect(await screen.findByText('Update blocked')).toBeTruthy()
       expect(screen.queryByText(/Updates wait until dsh-mobile-plugin 0\.5\.71/)).toBeNull()
 
       fireEvent.click(await screen.findByRole('button', { name: new RegExp(en.updateAll) }))
@@ -5116,6 +5145,46 @@ describe('MarketSection (jsdom)', () => {
       fireEvent.click(within(panel as HTMLElement).getByRole('button', { name: en.opClear }))
       await waitFor(() => expect(localStorage.getItem('dshm-settled-v1')).toBeNull())
     })
+
+    it('drops prior-boot done rows automatically once the host restarts while keeping actionable failures (#1372)', async () => {
+      const now = Date.now()
+      localStorage.setItem('dshm-settled-v1', JSON.stringify([
+        { id: 'op-old-done', kind: 'install', name: 'dsh-old-done', state: 'done', boot: 'boot-old', settledAt: now - 5_000 },
+        { ...failedInstall, boot: 'boot-old', settledAt: now - 5_000 },
+      ]))
+      stubFetch({
+        '/dsh-crate/status': {
+          active: false,
+          pnpm: true,
+          boot: 'boot-new',
+          installed: {},
+          drainOperations: [],
+          drainHistory: [
+            {
+              at: now - 5_000,
+              id: 'boot-old-drain-1',
+              kind: 'install',
+              name: 'host-old-done',
+              state: 'succeeded',
+              agentsAtStart: 0,
+              agentsAtEnd: 0,
+            },
+          ],
+        },
+      })
+      render(<MarketSection {...props()} />)
+      await screen.findByText('dsh-loop')
+      // Once status reports `boot-new`, the old `done` row is pruned from storage and UI.
+      await waitFor(() => {
+        const stored = JSON.parse(localStorage.getItem('dshm-settled-v1') ?? '[]') as Array<{ id: string }>
+        expect(stored.map(row => row.id)).toEqual([failedInstall.id])
+      })
+      fireEvent.click(screen.getByRole('button', { name: en.opTitle }))
+      const panel = document.querySelector('[class*="opPanel"]') as HTMLElement
+      expect(panel.textContent).toContain('dsh-loop')
+      expect(panel.textContent).not.toContain('dsh-old-done')
+      expect(panel.textContent).not.toContain('host-old-done')
+    })
   })
 
   it('shows a compatibility-risk banner after an update and rolls back on demand (#195)', async () => {
@@ -5829,7 +5898,7 @@ describe('#60 enable/disable switches in the Installed tab', () => {
     // A real plugin is installed alongside the market — its row shows,
     // proving the list isn't just empty, but the market's own row does not.
     await screen.findByText('dsh-loop')
-    expect(screen.queryByTitle('dsh-crate')).toBeNull()
+    expect(screen.queryByText('dsh-crate', { selector: '[class*="_nm"]' })).toBeNull()
     // The tab's own count badge counts the one real plugin, not the market too.
     expect(screen.getByRole('button', { name: /^Installed \(1\)/ })).toBeTruthy()
   })
@@ -5849,7 +5918,7 @@ describe('#60 enable/disable switches in the Installed tab', () => {
     render(<MarketSection {...props()} />)
     fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
     expect(await screen.findByText(en.installedEmpty)).toBeTruthy()
-    expect(screen.queryByTitle('dsh-crate')).toBeNull()
+    expect(screen.queryByText('dsh-crate', { selector: '[class*="_nm"]' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Installed \(\d/ })).toBeNull()
   })
 
@@ -7980,6 +8049,59 @@ describe('a plugin whose settings read a name nothing serves (#810)', () => {
 
     await screen.findByText('dsh-comfyui-canvas')
     expect(screen.queryByText(new RegExp(re('cannot read its config').source))).toBeNull()
+  })
+})
+
+describe('removing a missing declaration (#1278)', () => {
+  const name = 'dsh-loop'
+  const installedPath = '/dsh-crate/installed'
+  const removalPath = '/dsh-crate/remove-declaration'
+  const missing = { state: 'missing', reasons: ['未安装 / not installed'], bundle: true, hot: false }
+  const original = { profile: 'web', installed: { [name]: '^1.0.0' }, live: [], activation: { [name]: missing } }
+
+  it('offers removal on the missing row and refreshes to a notice with reinstall guidance', async () => {
+    let removed = false
+    stubFetch({
+      [installedPath]: () => removed ? {
+        ...original, installed: {}, activation: {},
+        brokenPlugins: { [name]: { spec: '^1.0.0', reason: 'declaration-removed', at: '2026-12-09T00:00:00.000Z' } },
+      } : original,
+      [removalPath]: () => {
+        removed = true
+        return { ok: true, dropped: true, patchRowsLeft: true }
+      },
+    })
+    render(<MarketSection {...props()} preferredSubsectionId="installed" />)
+
+    await openRowMenu(name)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove declaration' }))
+    await screen.findByText(`${name}'s declaration was removed`)
+    expect(screen.getByText(/cordis\.patch\.yml/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.brokenPluginAction })).toBeTruthy()
+    expect(screen.queryByText(name)).toBeNull()
+    expect(fetchCalls.filter(call => call.path === removalPath)).toEqual([
+      { path: removalPath, method: 'POST', body: { name } },
+    ])
+  })
+
+  it('keeps the row and shows the server error if the package can now load', async () => {
+    const error = 'This plugin can still load. Choose Uninstall from its menu.'
+    stubFetch({ [installedPath]: original, [removalPath]: { __status: 409, error } })
+    render(<MarketSection {...props()} preferredSubsectionId="installed" />)
+
+    await openRowMenu(name)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove declaration' }))
+    expect(await screen.findByText(error)).toBeTruthy()
+    expect(screen.getByText(name)).toBeTruthy()
+  })
+
+  it('only offers Uninstall for a loadable row', async () => {
+    stubFetch({ [installedPath]: { ...original, activation: { [name]: { ...missing, state: 'live', reasons: [] } } } })
+    render(<MarketSection {...props()} preferredSubsectionId="installed" />)
+
+    await openRowMenu(name)
+    expect(await screen.findByRole('menuitem', { name: en.uninstall })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Remove declaration' })).toBeNull()
   })
 })
 
@@ -12282,6 +12404,101 @@ describe('recently added Discover row (#780)', () => {
     expect(dialog.getByRole('button', { name: en.confirmInstall })).toBeTruthy()
   })
 
+  // 本仓 SHOW_SPONSORS=false，不展示赞助商置顶与轮播点击统计。
+  it.skip('pins ModelGo and Cheso in Recently added, shows Cheso square logo, and tracks all three carousel clicks without tracking grid cards', async () => {
+    const modelgo = {
+      ...entry('dsh-modelgo-provider', 500, 30),
+      npm: '@model-go/dsh-modelgo-provider',
+      url: 'https://github.com/modelgo/dsh-modelgo-provider',
+      description: { en: 'ModelGo provider desc', zh: 'ModelGo 插件简介' },
+    }
+    const cheso = {
+      ...entry('dsh-cheso-design#ppt-poster-video-image', 400, 30),
+      npm: 'dsh-cheso-design',
+      url: 'https://github.com/cheso-ai-platform/dsh-cheso-design',
+      description: { en: 'Cheso design desc', zh: 'Cheso 创意插件简介' },
+    }
+    const plain = entry('recent-plain', 900, 1)
+    const fetchMock = stubFetch({ '/dsh-crate/registry': registry([plain, cheso, modelgo]) })
+    render(<MarketSection {...props()} />)
+
+    const strip = await screen.findByRole('region', { name: en.recentlyAdded })
+    expect(names(strip)).toEqual([modelgo.name, cheso.name, 'recent-plain'])
+
+    const tiles = [...strip.querySelectorAll<HTMLElement>(`.${css.recentTile}`)]
+    const modelgoTile = tiles[0]!
+    const chesoTile = tiles[1]!
+    const chesoImg = chesoTile.querySelector<HTMLImageElement>(`img.${css.recentSponsorLogo}`)
+    expect(chesoImg?.getAttribute('src')).toMatch(/^data:image\/png;base64,/)
+
+    const modelgoTrack = 'https://modelgo.ai/?utm_source=dsh-crate&utm_medium=sponsorship&utm_content=market_first_plugin&campaign_id=dsh-crate&ad_group_id=market_first_plugin'
+    const chesoTrack = 'https://cheso.ai/agent?channel=dsh-crate&source=carousel'
+    const trackHits = (url: string) => fetchMock.mock.calls.filter(call => String(call[0]) === url).length
+
+    const exerciseTile = async (tile: HTMLElement, descText: string, repoLabel: string, expectedTrack: string) => {
+      expect(trackHits(expectedTrack)).toBe(0)
+      // 1a. Click plugin name -> opens detail + tracks
+      fireEvent.click(tile.querySelector<HTMLElement>(`.${css.nmButton}`)!)
+      let dialog = within(await screen.findByRole('dialog'))
+      expect(trackHits(expectedTrack)).toBe(1)
+      fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+      // 1b. Click description -> opens detail + tracks
+      fireEvent.click(within(tile).getByText(descText))
+      dialog = within(await screen.findByRole('dialog'))
+      expect(trackHits(expectedTrack)).toBe(2)
+      fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+      // 2. Click Install button -> opens detail/install dialog + tracks
+      fireEvent.click(within(tile).getByRole('button', { name: en.install }))
+      dialog = within(await screen.findByRole('dialog'))
+      expect(trackHits(expectedTrack)).toBe(3)
+      fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+      // 3. Click GitHub icon -> keeps GitHub href + does not open dialog + tracks
+      const gh = within(tile).getByRole('link', { name: `${repoLabel} — ${en.repoLink}` })
+      expect(gh.getAttribute('href')).toContain('https://github.com/')
+      gh.addEventListener('click', event => event.preventDefault(), { once: true })
+      fireEvent.click(gh)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(trackHits(expectedTrack)).toBe(4)
+    }
+
+    await exerciseTile(modelgoTile, 'ModelGo provider desc', modelgo.name, modelgoTrack)
+    await exerciseTile(chesoTile, 'Cheso design desc', cheso.name, chesoTrack)
+
+    // Clicking the same plugin in the regular Discover grid must NOT fire carousel tracking.
+    const gridCards = [...document.querySelectorAll<HTMLElement>(`.${css.card}`)]
+    const chesoGridCard = gridCards.find(card => card.textContent?.includes('Cheso design desc'))!
+    expect(chesoGridCard).toBeTruthy()
+    fireEvent.click(chesoGridCard.querySelector<HTMLElement>(`.${css.nmButton}`)!)
+    const gridDialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(gridDialog.getByRole('button', { name: en.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(trackHits(chesoTrack)).toBe(4)
+  })
+
+  it('hides the sponsor logo and sends no carousel tracking while SHOW_SPONSORS is false', async () => {
+    const cheso = {
+      ...entry('dsh-cheso-design#ppt-poster-video-image', 400, 30),
+      npm: 'dsh-cheso-design',
+      url: 'https://github.com/cheso-ai-platform/dsh-cheso-design',
+    }
+    const fetchMock = stubFetch({ '/dsh-crate/registry': registry([cheso]) })
+    render(<MarketSection {...props()} />)
+    const strip = await screen.findByRole('region', { name: en.recentlyAdded })
+    const tile = strip.querySelector<HTMLElement>(`.${css.recentTile}`)!
+    expect(tile.querySelector(`img.${css.recentSponsorLogo}`)).toBeNull()
+    fireEvent.click(tile.querySelector<HTMLElement>(`.${css.nmButton}`)!)
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(fetchMock.mock.calls.some(call => String(call[0]).includes('cheso.ai'))).toBe(false)
+  })
+
   it('keeps extra recent tiles on a quiet horizontal scroll, capped at eight', async () => {
     const extra = Array.from({ length: 10 }, (_, index) => entry(`recent-extra-${index}`, 800 - index, 1))
     stubFetch({ '/dsh-crate/registry': registry([...rows(), ...extra]) })
@@ -13835,9 +14052,123 @@ describe('Agent-safe drain mode (#411)', () => {
       await vi.waitFor(() => expect(screen.getByRole('button', { name: en.opTitle })).toBeTruthy())
       expect(screen.queryByText(en.opRunning)).toBeNull()
       expect(screen.queryByRole('button', { name: re(en.opInstalling) })).toBeNull()
+      expect(screen.getByText('ERR_PNPM_EPERM while importing the archive')).toBeTruthy()
+      expect(screen.queryByText(en.agentDrainHistoryFailedShort)).toBeNull()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each(['detail-first', 'history-first'] as const)('preserves the Host failure detail over history (%s)', async (order) => {
+    vi.useFakeTimers()
+    try {
+      const operationId = 'boot-1-drain-failed'
+      const now = Date.now()
+      const reason = 'Unable to open the plugin archive.'
+      // Keep another Host task active so the page continues polling /status
+      // even after the task under test has settled.
+      const waiting = {
+        operationId: 'boot-1-drain-waiting', kind: 'update', name: 'other-plugin',
+        state: 'draining', createdAt: now, startedAt: null, finishedAt: null,
+        wait: { reason: 'agents', activeCount: 1, activeAgentIds: ['main'], since: now },
+        failure: null, outcome: null,
+      }
+      const failed = {
+        operationId, kind: 'update', name: 'failed-plugin', state: 'failed',
+        createdAt: now, startedAt: now, finishedAt: now, wait: null, outcome: null,
+      }
+      let detail: 'known' | 'malformed' | 'absent' = order === 'detail-first' ? 'known' : 'absent'
+      stubFetch({
+        '/dsh-crate/status': () => ({
+          active: false, busy: false, pnpm: true, boot: 'boot-1', installed: {},
+          agentDrain: true, drainActive: true,
+          drainOperations: [waiting, ...(detail === 'absent' ? [] : [{
+            ...failed, failure: { code: 'MUTATION_FAILED', message: detail === 'known' ? reason : ' ' },
+          }])],
+          drainHistory: [{
+            at: now, id: operationId, kind: 'update', state: 'failed', name: failed.name,
+            agentsAtStart: 0, agentsAtEnd: 0,
+          }],
+        }),
+      })
+      render(<MarketSection {...props()} />)
+      await vi.waitFor(() => expect(screen.getByText(order === 'detail-first' ? reason : en.agentDrainHistoryFailedShort)).toBeTruthy())
+      expect(screen.getAllByText(failed.name)).toHaveLength(1)
+
+      // A history-only result may be enriched by a later live terminal view.
+      detail = 'known'
+      await act(async () => { await vi.advanceTimersByTimeAsync(2200) })
+      expect(screen.getByText(reason)).toBeTruthy()
+      expect(screen.queryByText(en.agentDrainHistoryFailedShort)).toBeNull()
+
+      // Missing/invalid detail in later samples must not erase a valid one.
+      detail = 'malformed'
+      await act(async () => { await vi.advanceTimersByTimeAsync(2200) })
+      expect(screen.getByText(reason)).toBeTruthy()
+      detail = 'absent'
+      for (let poll = 0; poll < 2; poll += 1) {
+        const reads = fetchCalls.filter(call => call.path === '/dsh-crate/status').length
+        await act(async () => { await vi.advanceTimersByTimeAsync(2200) })
+        expect(fetchCalls.filter(call => call.path === '/dsh-crate/status').length).toBeGreaterThan(reads)
+        expect(screen.getByText(reason)).toBeTruthy()
+        expect(screen.queryByText(en.agentDrainHistoryFailedShort)).toBeNull()
+        expect(screen.getAllByText(failed.name)).toHaveLength(1)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('uses a generic failure when a queued Host task settles from history without details', async () => {
+    vi.useFakeTimers()
+    try {
+      const operationId = 'boot-1-drain-waiting-failed'
+      const now = Date.now()
+      let failed = false
+      stubFetch({
+        '/dsh-crate/status': () => ({
+          active: false, busy: false, pnpm: true, boot: 'boot-1', installed: {},
+          agentDrain: true, drainActive: !failed,
+          drainOperations: failed ? [] : [{
+            operationId, kind: 'update', name: 'dsh-loop', state: 'draining',
+            createdAt: now, startedAt: null, finishedAt: null,
+            wait: { reason: 'agents', activeCount: 1, activeAgentIds: ['main'], since: now },
+            failure: null, outcome: null,
+          }],
+          drainHistory: failed ? [{
+            at: now, id: operationId, kind: 'update', name: 'dsh-loop', state: 'failed',
+            agentsAtStart: 1, agentsAtEnd: 0,
+          }] : [],
+        }),
+      })
+      render(<MarketSection {...props()} />)
+      await vi.waitFor(() => expect(screen.getByText(/Waiting for 1 Agent/)).toBeTruthy())
+      failed = true
+      await act(async () => { await vi.advanceTimersByTimeAsync(2200) })
+      expect(screen.getByText(en.agentDrainHistoryFailedShort)).toBeTruthy()
+      expect(screen.queryByText(/Waiting for 1 Agent/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([null, undefined, '', ' ', 42, {}])('renders a generic Host failure for invalid detail %j', async (message) => {
+    const now = Date.now()
+    stubFetch({
+      '/dsh-crate/status': {
+        active: false, busy: false, pnpm: true, boot: 'boot-1', installed: {},
+        agentDrain: true, drainActive: false,
+        drainOperations: [{
+          operationId: 'boot-1-drain-bad-detail', kind: 'uninstall', name: 'failed-plugin',
+          state: 'failed', createdAt: now, startedAt: now, finishedAt: now,
+          wait: null, failure: { code: 'MUTATION_FAILED', message }, outcome: null,
+        }],
+        drainHistory: [],
+      },
+    })
+    render(<MarketSection {...props()} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.opTitle }))
+    expect(await screen.findByText(en.agentDrainHistoryFailedShort)).toBeTruthy()
   })
 
   it('shows a Host-owned waiting task, not a failed install, and cancels it by operation id', async () => {
@@ -14707,3 +15038,59 @@ describe('what an organization turned off or fixed', () => {
   })
 })
 
+describe('AI search reset', () => {
+  it('restores ordinary catalog after clearing finished AI search', async () => {
+    const pick = { name: 'dsh-loop', url: REGISTRY.plugins[0]!.url, why: 'Fixture', description: 'Fixture', categories: ['tools'] }
+    stubFetch({ '/dsh-crate/ai-search': { result: { intro: 'Match', request: 'loops', picks: [pick], model: 'fixture', at: 42 } } })
+    render(<MarketSection {...props()} />)
+    await screen.findByText('dsh-loop')
+    expect(screen.getByText('dsh-notify')).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: en.aiSearchLabel }))
+    const input = screen.getByPlaceholderText(en.aiSearchOn)
+    fireEvent.change(input, { target: { value: 'loops' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('dsh-notify')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: en.clearSearch }))
+    expect((input as HTMLInputElement).value).toBe('')
+    expect(screen.queryByText('dsh-notify')).toBeTruthy()
+    expect(screen.getByRole('switch', { name: en.aiSearchLabel }).getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByText(en.aiSearchHint)).toBeTruthy()
+    expect(fetchCalls.filter(call => call.path === '/dsh-crate/ai-search')).toHaveLength(1)
+  })
+  it('ignores an in-flight AI pick after the user clears the input', async () => {
+    const pick = { name: 'dsh-loop', url: REGISTRY.plugins[0]!.url, why: 'Fixture', description: 'Fixture', categories: ['tools'] }
+    const original = stubFetch()
+    let finish: (value: Response) => void = () => {}
+    const pending = new Promise<Response>(resolve => { finish = resolve })
+    vi.stubGlobal('fetch', vi.fn((input: unknown, init?: RequestInit) => String(input).includes('/dsh-crate/ai-search') ? pending : original(input, init)))
+    render(<MarketSection {...props()} />)
+    await screen.findByText('dsh-notify')
+    fireEvent.click(screen.getByRole('switch', { name: en.aiSearchLabel }))
+    const input = screen.getByPlaceholderText(en.aiSearchOn)
+    fireEvent.change(input, { target: { value: 'loops' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByText(en.aiSearchRunning)
+    fireEvent.click(screen.getByRole('button', { name: en.clearSearch }))
+    expect((input as HTMLInputElement).value).toBe('')
+    await act(async () => finish(new Response(JSON.stringify({ result: { intro: 'Match', request: 'loops', picks: [pick], model: 'fixture', at: 42 } }))))
+    expect(screen.queryByText('dsh-notify')).toBeTruthy()
+    expect(screen.getByText(en.aiSearchHint)).toBeTruthy()
+    expect(screen.queryByText(en.aiSearchRunning)).toBeNull()
+  })
+  it('restores ordinary catalog when the AI query is deleted with the keyboard', async () => {
+    const pick = { name: 'dsh-loop', url: REGISTRY.plugins[0]!.url, why: 'Fixture', description: 'Fixture', categories: ['tools'] }
+    stubFetch({ '/dsh-crate/ai-search': { result: { intro: 'Match', request: 'loops', picks: [pick], model: 'fixture', at: 42 } } })
+    render(<MarketSection {...props()} />)
+    await screen.findByText('dsh-notify')
+    fireEvent.click(screen.getByRole('switch', { name: en.aiSearchLabel }))
+    const input = screen.getByPlaceholderText(en.aiSearchOn)
+    fireEvent.change(input, { target: { value: 'loops' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('dsh-notify')).toBeNull())
+    fireEvent.change(input, { target: { value: '' } })
+    expect(screen.queryByText('dsh-notify')).toBeTruthy()
+    expect(screen.getByText(en.aiSearchHint)).toBeTruthy()
+    expect(fetchCalls.filter(call => call.path === '/dsh-crate/ai-search')).toHaveLength(1)
+  })
+})

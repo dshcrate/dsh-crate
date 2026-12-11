@@ -57,7 +57,8 @@ npm run build:client
 | `src/crate-catalog.ts` | 本仓专属目录适配层（含 `fc → functionalCategories` 功能分类），上游没有；禁止删除或替换 |
 | `tests/crate-catalog.spec.ts` | 本仓专属适配层测试（含功能分类映射与回退），上游没有；禁止删除或替换 |
 | `src/client/market-data.ts` | 功能分类筛选与卡片单分类（`cardCategory`），上游改动只手工移植 |
-| `src/client/market-render.tsx` | 卡片只渲染一个分类标签；上游整文件会渲染全部 category |
+| `src/client/market-render.tsx` | 卡片只渲染一个分类标签；最近收录的赞助商 logo 与点击上报必须用 `SHOW_SPONSORS` 门控 |
+| `src/client/market-install.ts` | 赞助商置顶 `withSponsoredFirst` 必须随 `SHOW_SPONSORS` 关闭 |
 
 ## 本仓专属文件与目录契约
 
@@ -214,6 +215,14 @@ npm run build:client
 - v1.87.1 的 `package.json` 只改了 peer `@deepseek-ai/dsh-settings`（增加 `^0.2.3-alpha.1`）与版本号；本地保留 `dsh-crate` 身份与 0.6.x 版本
 - v1.87.1 的 `telemetry/*`、`site/privacy*`、`SECURITY.md`、`.github/workflows/ci.yml`、`package-lock.json` 按既有规则跳过；本地 CI/遥测/站点文档不跟上游
 - v1.87.1 新增日文 action-card 文案用 `プラグインマーケット`、英文用 `check in Market`，`brand-guard` 只校验 `ja.nav`，取入后要手动改成 `プラグインボックス` / `Plugin Crate`
+- v1.88.0 新增 #898 分类分组（`src/client/market-category-groups.ts`）：分组直接使用目录 `categories` 字典，功能分类会自动成为可分组项；合并 `market-data.ts` / `market-render.tsx` 时必须保留 `functionalCategories` 与 `cardCategory` 单分类，不能退回按类型分类分组
+- v1.88.0 的 `tests/client/market-section.client.spec.tsx` 仍假设卡片同时显示多个分类；本仓卡片只显示一个，取入后要把第二个分类断言改成 `queryByText(...)` 为 `null`
+- v1.88.0 的赞助商测试（最近收录置顶、README 赞助商区块）在 `SHOW_SPONSORS=false` 下不适用；`tests/sponsors-readme.spec.ts` 的 README describe 已 `describe.skip`，`scripts/sponsors.mjs` 仅为测试取入，不运行站点生成
+- v1.88.0 起 `src/client/SettingsCard.tsx` 的自更新读取用 `updates['dsh-crate']`；批量回写后不能出现 `updates.dsh-crate` 或 `activationOf(res).dsh-crate`，Vite 会在转换阶段直接报 PARSE_ERROR 或 ReferenceError
+- `src/client/sponsors.generated.ts` 的外部赞助商 URL（`utm_source=dsh-market`、`dsh-market.hualong-ai.com`）不参与品牌回写；`client.js` 品牌自检只统计代码文案，不把赞助商 URL 计入
+- v1.88.0 的最近收录赞助商 logo（`recentSponsorLogo`）与点击上报不读 `SHOW_SPONSORS`，只受组织策略与到期时间约束；本仓在 `market-render.tsx` 的 `recentTile` 用 `SHOW_SPONSORS ? sponsorOfPlugin(p) : undefined` 门控。重建后 `sponsored-plugins.ts` 会被整体 tree-shake，`client.js` 不再包含赞助商数据，品牌自检命中 0
+- 品牌回写会把上游同一条件里的 `dshmarket` / `dsh-market` 双别名折叠成同一个 `'dsh-crate'`，留下 `x ?? x`、`a || a`、`a && a` 这类死条件；回写后必须逐处删掉重复项（v1.88.0 在 `SettingsCard.tsx`、`routes.ts`、`InstalledTab.tsx` 和两个测试里留下 6 处，2026-12-11 已清理）
+- 新增源码模块会产出新的 `lib/*.js` 与 `lib/types/*.d.ts`（v1.88.0 的 `declaration-removal`、`row-conflicts`）；`npm run check` 重建后要按文件名把这些新产物一并加入提交，否则 `lib/` 与源码不一致
 - 以下上游原样函数超过 50 行，登记豁免，不因行数规则拆分（拆分会让后续同步冲突扩大，保持上游结构）：
   - `src/action-cards.ts` `registerMarketActionCards`（约 128 行）
   - `src/client/ActionCardBody.tsx` `MarketActionCardBody`（约 120 行）
@@ -245,6 +254,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-11 | v1.87.1 → v1.88.0（`fe64ada`） | #898 未分组按目录分类分组、#1260 行 id 预检、#1278 缺失插件移除声明、#1384 bystander bundle 报告、#1372 过期任务清理、#1370 补丁重复行、#1373 pnpm frozen-lockfile、#1363 发布时间诊断、日志 token 脱敏、备份排除 `.tmp`、AI 搜索清空重置、轮播悬停恢复、Cheso 赞助位与点击统计 | 本次提交（0.6.16） | 上游 `ci`/`release`/`Build site` 绿，`Site health` 定时失败与插件无关；31 个源码文件全量取入（10 个保护文件逐块合并）、28 个测试取入；保留 `functionalCategories`/`cardCategory`、单源目录、`SHOW_SPONSORS=false`；品牌回写后修复对象键/属性访问与测试期望；赞助商相关 4 条测试跳过；跳过 `README*`、`site/*`、`.github/workflows/*`、`package-lock.json`；额外取入 `scripts/sponsors.mjs` 仅供测试；测试基线 4,810 通过 / 7 跳过 |
 | 2026-12-09 | v1.86.1 → v1.87.1（`116d506`） | v1.87.0：适配 DSH 0.2.2/0.2.3 宿主 API（`pluginChanges`、`pendingBuilds`/`approvedBuilds`、原生 Action Cards、Format 1 市场索引）、本地文件夹备份 #1336、npm+npmmirror 下载量拆分、最近收录整卡轮播吸附、宿主 bundle 折叠 #1367、Desktop/update/drain 修复 #1354/#1357/#1360/#1362/#1364；v1.87.1：#1375 action-card skill provider schema 回退修复 | 本次提交（0.6.15） | 上游 tag 的 `ci` 仅 `web-e2e (windows-latest, 0.2.2-rc.5)` 失败，`release` 成功、main CI 绿；16 个文件跟随、其余逐块合并；新增 `action-cards.ts`、`local-backup.ts` 与客户端组件；品牌回写覆盖 action-card 名称/provider、`<DSH_HOME>/dsh-crate/local-backup.json`、`/dsh-crate/local-backup` 与 locales 新键；保留 0.6.14 功能分类契约；跳过 `telemetry/*`、`site/privacy*`、`SECURITY.md`、`.github/workflows/ci.yml`、`package-lock.json`；测试基线 4,710 通过 / 3 跳过 |
 | 2026-12-05 | v1.86.0 → v1.86.1（`7eb3cb2`） | `#1358` Desktop restore 等待新 runtime 移交（`waitForReplacement`、`runtimeDisposed`、`MAX_RUNTIME_HANDOFFS`）、`#1356` 启动修复「已超越目标版本」结算与尝试上限、`#1346` registry 无 `/latest` 回退 packument、`#1345` HTTP gate fail-closed 与 body 超时、`#1338`/`#1341` 目录 served 快照落盘、`#1350`/`#1351` 最近收录恢复仓库链接、`.npmrc` `${ENV}` 展开、routed registry 父路径凭据、dev build 归 dev channel、find-plugin 稳定 `sessionId` | 本次提交（0.6.13） | 上游文档/站点无改动；6 个保护文件逐块合并（`index.ts`/`registry.ts`/`official-desktop.ts`/`routes.ts`/`package.json`/`client.js`）；新增 `catalog-served-cache.ts` 并保留本地 `parseCatalog` 桥接；`tests/registry.spec.ts` 的 china 多源用例回贴本地单源（2 attempts、无 npm 目录包）；`catalogs`/`changelog` 目录 mock 改 `dshcrate.com`；修复批量回写产生的对象键/属性访问与 `queryByText` 误命中；`client.js` 与 `lib/` 本地重建；测试基线 4,648 通过 / 3 跳过 |
 | 2026-11-07 | v1.73.7 → v1.73.14 | 服务端与界面层整批（`cd92fa0`、`d6a4680`） | `ff4d0e7`、`fb490bd`、`f31dcd2` | 上游品牌与版本号，未采纳 |
