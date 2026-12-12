@@ -938,6 +938,8 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			restoreBootError: "恢复后仍无法启动：",
 			orphanBundle: "⚠️ 下次启动会失败：profile 声明了这些插件，但它们没有安装。请重新安装，或从 profile 的 package.json 的 dsh.profile.bundles 中删除：",
 			bundleRowsLostNote: "⚠️ 更新成功了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
+			installBundleRowsLostNote: "⚠️ 安装完成了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
+			uninstallBundleRowsLostNote: "⚠️ 卸载完成了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
 			restoreConfirm: "恢复将覆盖当前 profile 配置并重新安装插件，确定继续吗？",
 			restorePreviewDone: "备份已导入，请在「已安装」中确认后开始恢复",
 			restoreMissing: "备份中有 {0} 个插件尚未安装",
@@ -1992,6 +1994,8 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			restoreBootError: "Still cannot boot after the restore:",
 			orphanBundle: "⚠️ The next start will fail: the profile declares these plugins but they are not installed. Reinstall them, or remove them from dsh.profile.bundles in the profile package.json:",
 			bundleRowsLostNote: "⚠️ The update went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
+			installBundleRowsLostNote: "⚠️ The install went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
+			uninstallBundleRowsLostNote: "⚠️ The uninstall went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
 			restoreConfirm: "Restore will overwrite this profile configuration and reinstall plugins. Continue?",
 			restorePreviewDone: "Backup imported. Review Installed, then start restore.",
 			restoreMissing: "{0} plugins from this backup are not installed",
@@ -3045,6 +3049,8 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			restoreBootError: "復元してもまだ起動できません：",
 			orphanBundle: "⚠️ 次回の起動に失敗します。profile はこれらのプラグインを宣言していますが、インストールされていません。再インストールするか、profile の package.json の dsh.profile.bundles から削除してください：",
 			bundleRowsLostNote: "⚠️ 更新は完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
+			installBundleRowsLostNote: "⚠️ インストールは完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
+			uninstallBundleRowsLostNote: "⚠️ アンインストールは完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
 			restoreConfirm: "復元すると現在の profile の設定が上書きされ、プラグインが再インストールされます。続けますか？",
 			restorePreviewDone: "バックアップをインポートしました。「インストール済み」で確認してから復元を始めてください",
 			restoreMissing: "このバックアップの {0} 件のプラグインはまだインストールされていません",
@@ -14161,7 +14167,8 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 						setOperationsOpen(true);
 						return;
 					}
-					if (status === 200 && body.ok && body.hot && pluginCategories(plugin).includes("theme")) {
+					const lostRows = Array.isArray(body.droppedBundles) ? body.droppedBundles.map((row) => String(row)).filter((row) => row !== "") : [];
+					if (status === 200 && body.ok && body.hot && pluginCategories(plugin).includes("theme") && lostRows.length === 0) {
 						sessionStorage.setItem("dshm-toast", JSON.stringify([plugin.name]));
 						sessionStorage.setItem("dshm-tab", "themes");
 						location.reload();
@@ -14191,17 +14198,20 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 							setHotNames((names) => names.includes(plugin.name) ? names : names.concat(plugin.name));
 						} else if (body.activation?.[plugin.name]?.state !== "incompatible" && body.activation?.[plugin.name]?.library !== true) setDoneUrls((urls) => urls.includes(plugin.url) ? urls : urls.concat(plugin.url));
 						if (body.compatibility?.code === "soft-incompatible") setCompatibilityNotice(body.compatibility);
-						setRecords((list) => patch(list, recordId, body.heldRelease !== void 0 ? {
+						const installNotes = [
+							lostRows.length > 0 ? t("installBundleRowsLostNote").replace("{0}", lostRows.join(", ")) : null,
+							body.heldRelease !== void 0 ? t("heldReleaseNotice").replace("{0}", String(body.heldRelease.latest)).replace("{1}", String(body.heldRelease.installed ?? "")) : null,
+							body.heldRelease === void 0 && body.compatibility?.code === "soft-incompatible" && (body.compatibility.risks.length > 0 || (body.compatibility.brokenBundles?.length ?? 0) > 0) ? t("compatRiskBanner") : null
+						].filter((note) => note !== null);
+						setRecords((list) => patch(list, recordId, installNotes.length > 0 ? {
 							state: "warned",
-							reason: t("heldReleaseNotice").replace("{0}", String(body.heldRelease.latest)).replace("{1}", String(body.heldRelease.installed ?? "")),
-							heldRelease: body.heldRelease
-						} : body.compatibility?.code === "soft-incompatible" && (body.compatibility.risks.length > 0 || (body.compatibility.brokenBundles?.length ?? 0) > 0) ? {
-							state: "warned",
-							reason: t("compatRiskBanner")
+							reason: installNotes.join("\n"),
+							...body.heldRelease !== void 0 ? { heldRelease: body.heldRelease } : {}
 						} : {
 							state: "done",
 							needsRefresh: body.hot !== true
 						}));
+						if (lostRows.length > 0) setOperationsOpen(true);
 						refreshInstalled();
 					} else {
 						if (body.unsupported === true) {
@@ -15611,14 +15621,28 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 						setOperationsOpen(true);
 						return;
 					}
-					setRecords((list) => drop(list, uninstallRecordId));
+					const lostRows = Array.isArray(body.droppedBundles) ? body.droppedBundles.map((row) => String(row)).filter((row) => row !== "") : [];
 					if (status === 200 && body.ok) {
+						if (lostRows.length > 0) {
+							setRecords((list) => patch(list, uninstallRecordId, {
+								state: "warned",
+								reason: t("uninstallBundleRowsLostNote").replace("{0}", lostRows.join(", "))
+							}));
+							setOperationsOpen(true);
+						} else setRecords((list) => drop(list, uninstallRecordId));
 						if (!body.hot) setRemovedCount((n) => n + 1);
 						const neverLoadedHere = hotNames.includes(name) || refreshNames.includes(name);
 						if (body.refresh === true && !neverLoadedHere) setRefreshNames((names) => names.includes(name) ? names : names.concat(name));
 						else clearPendingRefresh(name);
 						refreshInstalled();
 					} else {
+						if (lostRows.length > 0 && body.reconciled === true) {
+							setRecords((list) => patch(list, uninstallRecordId, {
+								state: "warned",
+								reason: t("uninstallBundleRowsLostNote").replace("{0}", lostRows.join(", "))
+							}));
+							setOperationsOpen(true);
+						} else setRecords((list) => drop(list, uninstallRecordId));
 						if (body.cancelled === true) {
 							refreshInstalled();
 							if (body.partial === true) setInstallError(t("partialNote"));
@@ -19697,7 +19721,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 		}
 		//#endregion
 		//#region src/client/client-version.ts
-		const CLIENT_VERSION = "0.6.16";
+		const CLIENT_VERSION = "0.6.17";
 		/** Numeric x.y.z comparison; prerelease tags are ignored. null if either is not a version. */
 		function compareMarketVersions(a, b) {
 			const parse = (v) => {
@@ -20500,7 +20524,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 									className: Market_module_css_default.grow,
 									children: [
-										t("staleBanner").replace("{0}", "0.6.16").replace("{1}", version ?? ""),
+										t("staleBanner").replace("{0}", "0.6.17").replace("{1}", version ?? ""),
 										" ",
 										hostCaps.selfReload || restartEnabled && restartReachable && debuggerLatch === null ? null : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint"),
 										reloadingSelf === "failed" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [" ", reloadError !== "" ? reloadError : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint")] })

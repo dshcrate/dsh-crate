@@ -163,7 +163,7 @@ jobs:
         # 0.2.1 changed one thing this plugin touches, and it is the settings
         # service: `register` is gone (0.1.7 removed it for its own plugins;
         # 0.2.1 makes that the model), so `settings/describe` serves no
-        # `dsh-market` namespace and the market reports
+        # `dsh-crate` namespace and the market reports
         # `unsupported-by-host`. The two web specs that assert the card already
         # branch on that answer, which is why this line can be added without
         # rewriting them — and why watching it here matters: on this host the
@@ -176,7 +176,7 @@ jobs:
         # the profile's package.json). The market never runs it from inside a
         # running Desktop, so nothing here depends on the difference; the CLI
         # path this lane drives is the web profile's, unchanged.
-        dsh: ['0.1.0-rc.8', '0.1.2-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-alpha.4', '0.2.1-rc.1', '0.2.1-rc.2']
+        dsh: ['0.1.0-rc.8', '0.1.2-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-alpha.4', '0.2.1-rc.1', '0.2.1-rc.2', '0.3.0-alpha.1']
         exclude:
           # Host-API breakage is platform-independent, and Windows web-e2e is
           # the slowest job in the matrix (~8 min). Running the older and the
@@ -196,6 +196,8 @@ jobs:
             dsh: '0.2.1-rc.1'
           - os: windows-latest
             dsh: '0.2.1-rc.2'
+          - os: windows-latest
+            dsh: '0.3.0-alpha.1'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
