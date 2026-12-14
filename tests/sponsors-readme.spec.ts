@@ -120,14 +120,21 @@ describe.skip('README sponsor sections', () => {
     })
   }
 
-  it('orders Cheso before HuaLongAI with per-place source= links and dark-mode logo', () => {
-    const sponsors = loadSponsors() as Array<{ id: string; urls?: Record<string, string> }>
-    expect(sponsors.map(s => s.id)).toEqual(['modelgo', 'qiniu', 'fenno', 'cheso', 'hualong'])
+  it('orders Cheso before HuaLongAI and SubRouter last with exact links and copy', () => {
+    const sponsors = loadSponsors() as Array<{ id: string; urls?: Record<string, string>; plugins?: string[] }>
+    expect(sponsors.map(s => s.id)).toEqual(['modelgo', 'qiniu', 'fenno', 'cheso', 'hualong', 'subrouter'])
     const cheso = sponsors.find(s => s.id === 'cheso')!
     expect(linkFor(cheso, 'readme')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=github-readme')
     expect(linkFor(cheso, 'site')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=website')
     expect(linkFor(cheso, 'market')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=market')
     expect(linkFor(cheso, 'plugin')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=carousel')
+
+    const subrouter = sponsors.find(s => s.id === 'subrouter')!
+    const subrouterUrl = 'https://subrouter.ai/register?aff=DXAy&lang=zh'
+    expect(linkFor(subrouter, 'readme')).toBe(subrouterUrl)
+    expect(linkFor(subrouter, 'site')).toBe(subrouterUrl)
+    expect(linkFor(subrouter, 'market')).toBe(subrouterUrl)
+    expect(subrouter.plugins ?? []).toEqual([])
 
     const enReadme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
     const zhReadme = fs.readFileSync(path.join(ROOT, 'README.zh.md'), 'utf8')
@@ -137,8 +144,19 @@ describe.skip('README sponsor sections', () => {
     expect(enReadme.indexOf('Cheso')).toBeGreaterThan(enReadme.indexOf('Fenno.ai'))
     expect(enReadme.indexOf('Cheso')).toBeLessThan(enReadme.indexOf('HuaLongAI'))
 
+    expect(enReadme).toContain(`<a href="${subrouterUrl}"><img src="assets/partners/subrouter.png" alt="SubRouter" width="150"></a>`)
+    expect(enReadme).toContain('<td>SubRouterClaude, GPT, Gemini — one key, one click. Pay as you go.</td>')
+    expect(enReadme.indexOf('SubRouter')).toBeGreaterThan(enReadme.indexOf('HuaLongAI'))
+
+    expect(zhReadme).toContain(`<a href="${subrouterUrl}"><img src="assets/partners/subrouter.png" alt="SubRouter" width="150"></a>`)
+    expect(zhReadme).toContain('<td>SubRouter：Claude、GPT、Gemini、DeepSeek、Grok 一个密钥一键接入，按量付费、无需订阅。</td>')
+    expect(zhReadme.indexOf('SubRouter')).toBeGreaterThan(zhReadme.indexOf('华龙算力'))
+
     const strip = sponsorStripHtml(sponsors, 'en') as string
     expect(strip).toContain('href="https://cheso.ai/agent?channel=dsh-crate&source=website"')
     expect(strip).toContain('src="assets/cheso.png"')
+    expect(strip).toContain(`href="${subrouterUrl}"`)
+    expect(strip).toContain('src="assets/subrouter.png"')
+    expect(strip.indexOf('assets/subrouter.png')).toBeGreaterThan(strip.indexOf('assets/hualong.png'))
   })
 })

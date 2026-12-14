@@ -572,6 +572,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			updateNow: "立即更新",
 			updateFail: "更新失败",
 			upToDate: "已是最新",
+			updateCheckFailedTag: "无法检测更新",
 			updateHeldTag: "新版等待中",
 			updateHeldTarget: "最新版 {0} 刚发布，还要约 {1} 小时。先更新到 {2}。",
 			updateHeldTargetUnknown: "最新版 {0} 的发布时间暂不确定，还需等待。先更新到 {2}。",
@@ -940,6 +941,9 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			bundleRowsLostNote: "⚠️ 更新成功了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
 			installBundleRowsLostNote: "⚠️ 安装完成了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
 			uninstallBundleRowsLostNote: "⚠️ 卸载完成了，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
+			bundleRowsLostNoteCancelled: "⚠️ 更新已取消，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
+			installBundleRowsLostNoteCancelled: "⚠️ 安装已取消，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
+			uninstallBundleRowsLostNoteCancelled: "⚠️ 卸载已取消，但这些插件从 dsh.profile.bundles 里掉了：{0}。它们现在还能用，重启 DSH 后不再加载——把它们加回 dsh.profile.bundles，或卸载后重新安装，即可恢复",
 			restoreConfirm: "恢复将覆盖当前 profile 配置并重新安装插件，确定继续吗？",
 			restorePreviewDone: "备份已导入，请在「已安装」中确认后开始恢复",
 			restoreMissing: "备份中有 {0} 个插件尚未安装",
@@ -1628,6 +1632,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			updateNow: "Update now",
 			updateFail: "Update failed",
 			upToDate: "Up to date",
+			updateCheckFailedTag: "Can’t check updates",
 			updateHeldTag: "new version waiting",
 			updateHeldTarget: "Latest {0} was just released; about {1} hours to wait. Update to {2} for now.",
 			updateHeldTargetUnknown: "The release time of latest {0} is unknown, so it still needs to wait. Update to {2} for now.",
@@ -1996,6 +2001,9 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			bundleRowsLostNote: "⚠️ The update went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
 			installBundleRowsLostNote: "⚠️ The install went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
 			uninstallBundleRowsLostNote: "⚠️ The uninstall went through, but these plugins lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
+			bundleRowsLostNoteCancelled: "⚠️ The update was cancelled, but these plugins still lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
+			installBundleRowsLostNoteCancelled: "⚠️ The install was cancelled, but these plugins still lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
+			uninstallBundleRowsLostNoteCancelled: "⚠️ The uninstall was cancelled, but these plugins still lost their dsh.profile.bundles row: {0}. They work for now and will not load after DSH restarts — add them back to dsh.profile.bundles, or uninstall and reinstall them, to recover",
 			restoreConfirm: "Restore will overwrite this profile configuration and reinstall plugins. Continue?",
 			restorePreviewDone: "Backup imported. Review Installed, then start restore.",
 			restoreMissing: "{0} plugins from this backup are not installed",
@@ -2684,6 +2692,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			updateNow: "今すぐ更新",
 			updateFail: "更新に失敗しました",
 			upToDate: "最新です",
+			updateCheckFailedTag: "更新確認不可",
 			updateHeldTag: "新しいバージョンは保留中",
 			updateHeldTarget: "最新版 {0} は公開されたばかりで、あと約 {1} 時間待つ必要があります。まずは {2} に更新してください。",
 			updateHeldTargetUnknown: "最新版 {0} の公開時刻が不明なため、まだ待つ必要があります。まずは {2} に更新してください。",
@@ -3051,6 +3060,9 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			bundleRowsLostNote: "⚠️ 更新は完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
 			installBundleRowsLostNote: "⚠️ インストールは完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
 			uninstallBundleRowsLostNote: "⚠️ アンインストールは完了しましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
+			bundleRowsLostNoteCancelled: "⚠️ 更新はキャンセルされましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
+			installBundleRowsLostNoteCancelled: "⚠️ インストールはキャンセルされましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
+			uninstallBundleRowsLostNoteCancelled: "⚠️ アンインストールはキャンセルされましたが、次のプラグインが dsh.profile.bundles から消えました：{0}。今は動作しますが、DSH の再起動後は読み込まれません。dsh.profile.bundles に戻すか、アンインストールして再インストールすると復旧します",
 			restoreConfirm: "復元すると現在の profile の設定が上書きされ、プラグインが再インストールされます。続けますか？",
 			restorePreviewDone: "バックアップをインポートしました。「インストール済み」で確認してから復元を始めてください",
 			restoreMissing: "このバックアップの {0} 件のプラグインはまだインストールされていません",
@@ -14175,7 +14187,13 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 						return;
 					}
 					if (body.cancelled === true) {
-						setRecords((list) => drop(list, recordId));
+						if (lostRows.length > 0) {
+							setRecords((list) => patch(list, recordId, {
+								state: "warned",
+								reason: t("installBundleRowsLostNoteCancelled").replace("{0}", lostRows.join(", "))
+							}));
+							setOperationsOpen(true);
+						} else setRecords((list) => drop(list, recordId));
 						refreshInstalled();
 						if (body.partial === true) setInstallError(t("partialNote"));
 						return;
@@ -14907,8 +14925,15 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 						setOperationsOpen(true);
 						return;
 					}
+					const lostRows = Array.isArray(body.droppedBundles) ? body.droppedBundles.map((row) => String(row)).filter((row) => row !== "") : [];
 					if (body.cancelled === true) {
-						setRecords((list) => drop(list, updateRecordId));
+						if (lostRows.length > 0) {
+							setRecords((list) => patch(list, updateRecordId, {
+								state: "warned",
+								reason: t("bundleRowsLostNoteCancelled").replace("{0}", lostRows.join(", "))
+							}));
+							setOperationsOpen(true);
+						} else setRecords((list) => drop(list, updateRecordId));
 						refreshInstalled();
 						if (body.partial === true) setInstallError(t("partialNote"));
 						return;
@@ -14947,7 +14972,6 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 					}
 					if (status === 200 && body.ok) {
 						const unverified = body.versionUnverified !== null && typeof body.versionUnverified === "object" ? body.versionUnverified : null;
-						const lostRows = Array.isArray(body.droppedBundles) ? body.droppedBundles.map((row) => String(row)).filter((row) => row !== "") : [];
 						const successNotes = [lostRows.length > 0 ? t("bundleRowsLostNote").replace("{0}", lostRows.join(", ")) : null, unverified === null ? null : typeof unverified.installed === "string" && unverified.installed !== "" ? t("versionUnverifiedNote").replace("{0}", unverified.installed) : t("versionUnverifiedNoteUnknown")].filter((note) => note !== null);
 						setRecords((list) => patch(list, updateRecordId, successNotes.length === 0 ? { state: "done" } : {
 							state: "warned",
@@ -15636,10 +15660,10 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 						else clearPendingRefresh(name);
 						refreshInstalled();
 					} else {
-						if (lostRows.length > 0 && body.reconciled === true) {
+						if (lostRows.length > 0 && (body.reconciled === true || body.cancelled === true)) {
 							setRecords((list) => patch(list, uninstallRecordId, {
 								state: "warned",
-								reason: t("uninstallBundleRowsLostNote").replace("{0}", lostRows.join(", "))
+								reason: t(body.cancelled === true ? "uninstallBundleRowsLostNoteCancelled" : "uninstallBundleRowsLostNote").replace("{0}", lostRows.join(", "))
 							}));
 							setOperationsOpen(true);
 						} else setRecords((list) => drop(list, uninstallRecordId));
@@ -19721,7 +19745,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 		}
 		//#endregion
 		//#region src/client/client-version.ts
-		const CLIENT_VERSION = "0.6.17";
+		const CLIENT_VERSION = "0.6.18";
 		/** Numeric x.y.z comparison; prerelease tags are ignored. null if either is not a version. */
 		function compareMarketVersions(a, b) {
 			const parse = (v) => {
@@ -19816,6 +19840,19 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 		* confirmation here would be asking the user to judge something they cannot
 		* see — the two patches side by side.
 		*/
+		const DISMISS_STORAGE_KEY = "dshm-host-recovery-dismissed";
+		function dismissTokenOf(view) {
+			const newest = view.backups[0];
+			if (newest === void 0) return null;
+			return `${newest.name}:${view.currentMtimeMs}`;
+		}
+		function readDismissedToken() {
+			try {
+				return localStorage.getItem(DISMISS_STORAGE_KEY);
+			} catch {
+				return null;
+			}
+		}
 		function hostRecoveryOf(value) {
 			if (value === null || typeof value !== "object") return null;
 			const view = value;
@@ -19835,6 +19872,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			return {
 				patchName: typeof view.patchName === "string" ? view.patchName : "cordis.patch.yml",
 				currentBytes: typeof view.currentBytes === "number" ? view.currentBytes : 0,
+				currentMtimeMs: typeof view.currentMtimeMs === "number" ? view.currentMtimeMs : 0,
 				backups,
 				lostRowIds: view.lostRowIds.filter((id) => typeof id === "string"),
 				offerRestore: view.offerRestore
@@ -19852,20 +19890,18 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 			const [busy, setBusy] = (0, react.useState)(false);
 			const [done, setDone] = (0, react.useState)(null);
 			const [error, setError] = (0, react.useState)(null);
-			const [dismissed, setDismissed] = (0, react.useState)(false);
-			(0, react.useEffect)(() => {
-				try {
-					setDismissed(window.sessionStorage.getItem("dshm-host-recovery-dismissed") === String(bootId ?? ""));
-				} catch {}
-			}, [bootId]);
+			const [dismissedToken, setDismissedToken] = (0, react.useState)(readDismissedToken);
+			const token = view === null ? null : dismissTokenOf(view);
 			const dismiss = (0, react.useCallback)(() => {
-				setDismissed(true);
+				if (token === null) return;
+				setDismissedToken(token);
 				try {
-					window.sessionStorage.setItem("dshm-host-recovery-dismissed", String(bootId ?? ""));
+					localStorage.setItem(DISMISS_STORAGE_KEY, token);
 				} catch {}
-			}, [bootId]);
+			}, [token]);
 			(0, react.useEffect)(() => {
 				let live = true;
+				setDismissedToken(readDismissedToken());
 				fetch(api("/dsh-crate/host-recovery"), { cache: "no-store" }).then((res) => res.json()).then((body) => {
 					if (live) setView(hostRecoveryOf(body));
 				}).catch(() => {});
@@ -19890,7 +19926,6 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 					else setError(body?.error ?? "");
 				}).catch(() => setError("network")).finally(() => setBusy(false));
 			}, [busy, view]);
-			if (dismissed) return null;
 			if (done !== null) return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: Market_module_css_default.banner,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
@@ -19904,6 +19939,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 				})]
 			});
 			if (view === null || !view.offerRestore) return null;
+			if (token !== null && dismissedToken === token) return null;
 			const newest = view.backups[0];
 			const when = newest?.stamp != null ? new Date(newest.stamp).toLocaleString() : "";
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -20524,7 +20560,7 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 									className: Market_module_css_default.grow,
 									children: [
-										t("staleBanner").replace("{0}", "0.6.17").replace("{1}", version ?? ""),
+										t("staleBanner").replace("{0}", "0.6.18").replace("{1}", version ?? ""),
 										" ",
 										hostCaps.selfReload || restartEnabled && restartReachable && debuggerLatch === null ? null : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint"),
 										reloadingSelf === "failed" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [" ", reloadError !== "" ? reloadError : t(hostCaps.desktop ? "staleDesktopHint" : "staleManualHint")] })
@@ -23803,7 +23839,11 @@ window.__ModuleLoader__.load({ id: "dsh-crate", factory: (require) => {
 													disabled: updatingName !== null || removingName !== null || busyUrl !== null,
 													onClick: () => doUpdate(name, false, false, status.newerPrerelease),
 													children: t("install")
-												})] }) : updateCheck.failed === null || updateCheck.failed.has(name) ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												})] }) : updateCheck.failed === null || updateCheck.failed.size > 0 && updateCheck.failed.size >= Object.keys(updateCheck.updates).length ? null : updateCheck.failed.has(name) ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+													className: Market_module_css_default.metaTag,
+													title: t("updateCheckFailed"),
+													children: t("updateCheckFailedTag")
+												}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 													className: Market_module_css_default.metaTag,
 													title: t("upToDate"),
 													children: t("upToDate")

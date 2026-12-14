@@ -411,8 +411,16 @@ export function useMarketInstall(c: MarketInstallIn) {
           return
         }
         if (body.cancelled === true) {
-          // User-cancelled: quiet reset, nothing to report.
-          setRecords(list => drop(list, recordId))
+          if (lostRows.length > 0) {
+            setRecords(list => patchRecord(list, recordId, {
+              state: 'warned',
+              reason: t('installBundleRowsLostNoteCancelled').replace('{0}', lostRows.join(', ')),
+            }))
+            setOperationsOpen(true)
+          } else {
+            // User-cancelled: quiet reset, nothing to report.
+            setRecords(list => drop(list, recordId))
+          }
           refreshInstalled()
           if (body.partial === true) setInstallError(t('partialNote'))
           return
