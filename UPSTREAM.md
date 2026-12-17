@@ -245,6 +245,11 @@ npm run build:client
   - `src/action-cards.ts` `registerMarketActionCards`（约 128 行）
   - `src/client/ActionCardBody.tsx` `MarketActionCardBody`（约 120 行）
   - `src/local-backup.ts` `readLocalFolderBackup`（约 69 行）
+- v1.88.4 起取消分支的提示统一用非 Cancelled 文案：`market-operations.ts`（更新、卸载）与 `market-install.ts`（安装）三处必须用 `bundleRowsLostNote` / `installBundleRowsLostNote` / `uninstallBundleRowsLostNote`；本地保留的 `*RowsLostNoteCancelled` 三语键已无引用，留着不影响，但不要再接回代码，否则 #1384 用例红
+- v1.88.4 新增 `tests/normalize-chunk-comments.spec.ts` 依赖 `scripts/normalize-chunk-comments.mjs`；只取测试不取脚本会 `Cannot find module`，该脚本属于测试依赖，必须同轮取入
+- `sponsors.json` 只放外部赞助商链接，**禁止品牌回写**：本轮误把 `utm_source`/`campaign_id`/`channel` 与 `dsh-crate.hualong-ai.com` 等 9 处改成 `dsh-crate`，已恢复 `dsh-market`；赞助商隐藏时不会报错，但 `sponsors-readme.spec.ts` 的数据断言会红
+- 品牌回写 regex 要覆盖**行首对象键**：多行对象里的 `dsh-crate:` 前一行没有 `{` 或 `,`，只按 `[{,]` 匹配会漏，产生 `backupManifest.json. = …` 这类 PARSE_ERROR（`flows.spec.ts`、`profile.spec.ts` 本轮各中一处）
+- #1371 的卡片分类标签按钮在本仓只渲染首个分类（`cardCategory`）：上游测试点 `Skills`（第二个分类）会找不到按钮，按首个分类 `Tools` 断言，并相应放宽 `dsh-notify` 的可见性；`sponsors-readme.spec.ts` 的 MAILTO 用本地 `fkysly@gmail.com`，README 赞助商 describe 整块跳过
 
 ## 同步后品牌自检（每次必跑）
 
@@ -272,6 +277,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-17 | v1.88.3 → v1.88.4（`5cdbf235`） | `undici` 升 7.30.4（CVE-2026-141997）、#1371 卡片分类标签可点筛选且不与 chips 误命中、#1423 更新失败提示留在头部内边距、#1422 工作区 profile 的 pnpm overlay 补 `-w`、隐藏 DSH Desktop 内置 `dsh-tauri` 并按精确 spec 判内置、中断更新修复保留 GitHub 来源、scoped 主题按 npm 包名识别、备份超限点名条目、client chunk 注释跨系统归一化、CI 矩阵加 `0.3.0-rc.3` | 本次提交（0.6.20） | 上游 `ci`/`release`/`Build site` 绿，`Site health` 定时失败与插件无关；5 个非保护源码取入，8 个保护文件三方合并（`market-render.tsx` 1 处冲突：保留单分类渲染 + 上游可点筛选）；13 个测试取入并按单分类/无赞助商/品牌适配；补入 `scripts/normalize-chunk-comments.mjs`（测试依赖）；`sponsors.json` 外部 URL 恢复 `dsh-market`；CI 矩阵加 `0.3.0-rc.3`、`0.3.0-rc.2` 转为 Windows exclude；跳过 `README*`、`site/*`、`scripts/site-*`、`sponsors.json` 数据更新、`package-lock.json`、`client/client.js`（重建）；测试基线 4,876 通过 / 7 跳过 |
 | 2026-12-16 | v1.88.2 → v1.88.3（`037bb46e`） | 安全加固（build-env 环境过滤与本地限制、restore 策略/脚本剥离/npmrc 保护、catalogs/add SSRF 与云元数据拦截）、#1417 启动修复清除 brokenPlugins 与运行时错误栈、AI 搜索隐藏插件/重复 Enter/当前版本兼容性（#1406/#1410/#1414-#1416）、Installed 行按磁盘版本判兼容、INBOX_BUNDLES 加 acp-app/sdk-app、CI 加 0.3.0-rc.2 | 本次提交（0.6.19） | 上游 `ci`/`release`/`Build site` 绿；8 个服务端源码文件与 6 个测试跟随，4 个保护文件三方合并（`routes.ts` 4 处品牌/日志冲突）；`tests/catalogs.spec.ts` 目录地址回写 `dshcrate.com`；CI 矩阵加 `0.3.0-rc.2`；品牌回写 18 文件；跳过 `README*`、`sponsors.json`、`scripts/site-geo.mjs`、`package-lock.json`；测试基线 4,857 通过 / 7 跳过 |
 | 2026-12-14 | v1.88.1 → v1.88.2（`57aca961`） | #1402 宿主组件无 `dsh` 块视为跳过行（`notABundle`）、#1401 恢复横幅空壳判定与持久化关闭（`currentMtimeMs`、`isEmptyPatchShell`）、#1397 卸载失败按构建与依赖判定并保留修复记录（`stillInstalledAndDeclared`、`missingNote`）、#1396/#1227 git 更新检查失败标记与单行「无法检测更新」、#1384 取消路径 `droppedBundles` 提示、SubRouter 赞助位数据、`cordis-plugin-include@1.0.10` pin、CI 矩阵加 `0.3.0-rc.1` | 本次提交（0.6.18） | 上游 `ci`/`release`/`Build site` 绿，`Site health` 定时失败与插件无关；17 个源码/测试文件三方合并（2 个冲突手工解决），`client.js` 与 `lib/` 本地重建；品牌回写 10 处（测试 stub `/dsh-market/*` → `/dsh-crate/*`、临时目录名）；赞助商仅取数据与图片，`SHOW_SPONSORS=false` 保留；跳过 `README*`、`site/*`、`scripts/site-geo.mjs`、`scripts/build-site.mjs`、`site/page-template.html`、上游版本号、`client.js`；测试基线 4,830 通过 / 7 跳过 |
 | 2026-12-12 | v1.88.0 → v1.88.1（`ce264438`） | DSH 0.3.0-alpha.1 peer 范围与 CI 矩阵、#1384 安装/卸载旁观 bundle 行报告（`reportDroppedBundles`）、站点指南 15 篇与 `/p/` 桩页移除 | 本次提交（0.6.17） | 上游 `ci`/`release`/`Build site` 绿；3 个源码文件与 3 个测试跟随，4 个保护文件三方合并（0 冲突）；CI 矩阵例外加 `0.3.0-alpha.1`（不跟上游 0.2.2/0.2.3 项）；品牌回写 25 处；跳过 `site/*`、`scripts/build-site.mjs`、`scripts/site-content.mjs`、`package-lock.json`；测试基线 4,816 通过 / 7 跳过 |

@@ -415,7 +415,7 @@ export function useMarketInstall(c: MarketInstallIn) {
           if (lostRows.length > 0) {
             setRecords(list => patchRecord(list, recordId, {
               state: 'warned',
-              reason: t('installBundleRowsLostNoteCancelled').replace('{0}', lostRows.join(', ')),
+              reason: t('installBundleRowsLostNote').replace('{0}', lostRows.join(', ')),
             }))
             setOperationsOpen(true)
           } else {

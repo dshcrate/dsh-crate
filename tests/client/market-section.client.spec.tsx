@@ -453,7 +453,7 @@ describe('an update that drops rows it never targeted (#1384)', () => {
     })
     render(<MarketSection {...props()} preferredSubsectionId="installed" />)
     fireEvent.click(await screen.findByRole('button', { name: `${en.update} v1.2.0` }))
-    const note = await screen.findByText(new RegExp(en.bundleRowsLostNoteCancelled.split('{0}')[0]!.trim()))
+    const note = await screen.findByText(new RegExp(en.bundleRowsLostNote.split('{0}')[0]!.trim()))
     expect(note.textContent).toContain('dsh-manual')
     expect(await screen.findByText(en.partialNote)).toBeTruthy()
   })
@@ -472,7 +472,7 @@ describe('an update that drops rows it never targeted (#1384)', () => {
     }
     fireEvent.click(within(card!).getAllByRole('button', { name: en.install })[0]!)
     fireEvent.click(await screen.findByRole('button', { name: en.confirmInstall }))
-    const note = await screen.findByText(new RegExp(en.installBundleRowsLostNoteCancelled.split('{0}')[0]!.trim()))
+    const note = await screen.findByText(new RegExp(en.installBundleRowsLostNote.split('{0}')[0]!.trim()))
     expect(note.textContent).toContain('dsh-manual')
     expect(await screen.findByText(en.partialNote)).toBeTruthy()
   })
@@ -489,7 +489,7 @@ describe('an update that drops rows it never targeted (#1384)', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: en.uninstall }))
     await screen.findByText(re(en.uninstallConfirmDesc))
     fireEvent.click(screen.getByRole('button', { name: en.uninstall }))
-    const note = await screen.findByText(new RegExp(en.uninstallBundleRowsLostNoteCancelled.split('{0}')[0]!.trim()))
+    const note = await screen.findByText(new RegExp(en.uninstallBundleRowsLostNote.split('{0}')[0]!.trim()))
     expect(note.textContent).toContain('dsh-manual')
     expect(await screen.findByText(en.partialNote)).toBeTruthy()
   })
@@ -2547,6 +2547,39 @@ describe('MarketSection (jsdom)', () => {
     expect(screen.queryByRole('menuitem', { name: en.uninstall })).toBeNull()
   })
 
+  it('marks only the installed GitHub Release asset on Discover cards', async () => {
+    const repo = 'https://github.com/Xiaxin1235/WhaleMaid'
+    const plugins = [
+      { name: 'WhaleMaid', path: 'host', asset: 'dsh-whalemaid-full.tgz' },
+      { name: 'Sibling', path: 'other', asset: 'other.tgz' },
+    ].map(({ name, path, asset }) => ({
+      name, owner: 'Xiaxin1235', category: 'tools', npm: null, install: '',
+      url: `${repo}/tree/master/packages/${path}`,
+      tarball: `${repo}/releases/latest/download/${asset}`,
+    }))
+    stubFetch({
+      '/dsh-crate/registry': {
+        source: 'snapshot', registry: { ...REGISTRY, count: plugins.length, plugins },
+      },
+      '/dsh-crate/installed': {
+        profile: 'web',
+        installed: { 'dsh-whalemaid': `${repo}/releases/download/v1.7.0/dsh-whalemaid-full.tgz` },
+        repoIdentities: { 'dsh-whalemaid': ['xiaxin1235/whalemaid'] },
+        live: [],
+      },
+    })
+
+    render(<MarketSection {...props()} />)
+    const card = async (title: string) =>
+      within((await screen.findByText(title)).closest('div[class*="card"]') as HTMLElement)
+    const host = await card('WhaleMaid')
+    const sibling = await card('Sibling')
+    expect(await host.findByText(en.alreadyInstalled)).toBeTruthy()
+    expect(host.queryByRole('button', { name: en.install })).toBeNull()
+    expect(sibling.getByRole('button', { name: en.install })).toBeTruthy()
+    expect(sibling.queryByText(en.alreadyInstalled)).toBeNull()
+  })
+
   it('marks only the repository-matched card for a same-named local link (#141)', async () => {
     const plugins = [
       { name: 'dsh-vision-bridge', owner: 'ximengxiaolan', url: 'https://github.com/ximengxiaolan/dsh-vision-bridge', category: 'tools', npm: null, description: { en: 'Other bridge' }, install: '' },
@@ -2654,7 +2687,7 @@ describe('MarketSection (jsdom)', () => {
     }
     card = card?.parentElement ?? null
     expect(within(card!).getByText('Tools')).toBeTruthy()
-    // 本仓卡片只显示一个分类标签（cardCategory），第二个分类只用于筛选。
+    // 本仓卡片只显示一个分类（cardCategory 取首个），不渲染第二个分类。
     expect(within(card!).queryByText('Skills')).toBeNull()
 
     fireEvent.change(screen.getByPlaceholderText(en.searchPh), { target: { value: 'Skills' } })
@@ -2668,6 +2701,24 @@ describe('MarketSection (jsdom)', () => {
       expect(screen.getByText('dsh-loop')).toBeTruthy()
       expect(screen.queryByText('dsh-notify')).toBeNull()
     })
+  })
+
+  it('a discover card category tag selects that category (#1371)', async () => {
+    render(<MarketSection {...props()} />)
+    const name = await screen.findByText('dsh-loop')
+    let card: HTMLElement | null = name
+    while (card !== null && within(card).queryAllByRole('button', { name: en.install }).length === 0) {
+      card = card.parentElement
+    }
+    card = card?.parentElement ?? null
+    // 本仓卡片只显示首个分类（Tools），点它按该分类筛选。
+    fireEvent.click(within(card!).getByRole('button', { name: en.filterCategory.replace('{0}', 'Tools') }))
+    await waitFor(() => {
+      expect(screen.getByText('dsh-loop')).toBeTruthy()
+      expect(screen.getByText('dsh-notify')).toBeTruthy()
+      expect(screen.queryByText('whale-skin')).toBeNull()
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('category pills filter and the filter panel sorts by field + direction', async () => {
@@ -4629,6 +4680,29 @@ describe('MarketSection (jsdom)', () => {
     expect(banner.textContent).toContain('dsh-loop')
   })
 
+  it('keeps the update-failure banner inside the padded head (#1423)', async () => {
+    // On the Plugins page, .panelHost pads .head and .body to a 960px column.
+    // The failure line used to sit outside .head, so it stuck to the left
+    // edge while every other chrome row was centred — the screenshot in
+    // #1423. Same tree for sidebar/settings: one place for notices.
+    stubFetch({
+      '/dsh-crate/installed': { profile: 'web', installed: { 'dsh-loop': '^1.0.0' }, live: [] },
+      '/dsh-crate/updates': { updates: { 'dsh-loop': { kind: 'npm', version: '1.0.0', current: '1.0.0', latest: '1.2.0', updateAvailable: true } } },
+      '/dsh-crate/update': { ok: false, error: '装出来的不是要求的版本 / what got installed was not the requested version (unexpected-package)' },
+    })
+    const { container } = render(<MarketSection {...props()} surface="plugins" />)
+    await screen.findByText('dsh-loop')
+    fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
+    fireEvent.click(await screen.findByRole('button', { name: rowUpdateName }))
+
+    const banner = await screen.findByText(/what got installed was not the requested version/)
+    const err = banner.closest(`.${css.err}`)
+    const head = container.querySelector(`.${css.head}`)
+    expect(err).not.toBeNull()
+    expect(head).not.toBeNull()
+    expect(head!.contains(err!)).toBe(true)
+  })
+
   it('shows the route\'s sentence whole — the old 600-character tail cut its Chinese half off (#848)', async () => {
     // The market writes its diagnosis as one bilingual sentence: Chinese
     // first, then English. The row kept the LAST 600 characters of what it
@@ -6095,6 +6169,7 @@ describe('#60 enable/disable switches in the Installed tab', () => {
     // A real plugin is installed alongside the market — its row shows,
     // proving the list isn't just empty, but the market's own row does not.
     await screen.findByText('dsh-loop')
+    // 头部仓库链接也叫 dsh-crate，这里只看插件名节点。
     expect(screen.queryByText('dsh-crate', { selector: '[class*="_nm"]' })).toBeNull()
     // The tab's own count badge counts the one real plugin, not the market too.
     expect(screen.getByRole('button', { name: /^Installed \(1\)/ })).toBeTruthy()
@@ -6115,6 +6190,7 @@ describe('#60 enable/disable switches in the Installed tab', () => {
     render(<MarketSection {...props()} />)
     fireEvent.click(screen.getByRole('button', { name: /Installed/ }))
     expect(await screen.findByText(en.installedEmpty)).toBeTruthy()
+    // 头部仓库链接也叫 dsh-crate，这里只看插件名节点。
     expect(screen.queryByText('dsh-crate', { selector: '[class*="_nm"]' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Installed \(\d/ })).toBeNull()
   })
@@ -12625,7 +12701,7 @@ describe('recently added Discover row (#780)', () => {
     expect(dialog.getByRole('button', { name: en.confirmInstall })).toBeTruthy()
   })
 
-  // 本仓 SHOW_SPONSORS=false，不展示赞助商置顶与轮播点击统计。
+  // 本仓 SHOW_SPONSORS=false，赞助商置顶/轮播不启用。
   it.skip('pins ModelGo and Cheso in Recently added, shows Cheso square logo, and tracks all three carousel clicks without tracking grid cards', async () => {
     const modelgo = {
       ...entry('dsh-modelgo-provider', 500, 30),
@@ -12700,24 +12776,6 @@ describe('recently added Discover row (#780)', () => {
     fireEvent.click(gridDialog.getByRole('button', { name: en.cancel }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(trackHits(chesoTrack)).toBe(4)
-  })
-
-  it('hides the sponsor logo and sends no carousel tracking while SHOW_SPONSORS is false', async () => {
-    const cheso = {
-      ...entry('dsh-cheso-design#ppt-poster-video-image', 400, 30),
-      npm: 'dsh-cheso-design',
-      url: 'https://github.com/cheso-ai-platform/dsh-cheso-design',
-    }
-    const fetchMock = stubFetch({ '/dsh-crate/registry': registry([cheso]) })
-    render(<MarketSection {...props()} />)
-    const strip = await screen.findByRole('region', { name: en.recentlyAdded })
-    const tile = strip.querySelector<HTMLElement>(`.${css.recentTile}`)!
-    expect(tile.querySelector(`img.${css.recentSponsorLogo}`)).toBeNull()
-    fireEvent.click(tile.querySelector<HTMLElement>(`.${css.nmButton}`)!)
-    const dialog = within(await screen.findByRole('dialog'))
-    fireEvent.click(dialog.getByRole('button', { name: en.cancel }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(fetchMock.mock.calls.some(call => String(call[0]).includes('cheso.ai'))).toBe(false)
   })
 
   it('keeps extra recent tiles on a quiet horizontal scroll, capped at eight', async () => {

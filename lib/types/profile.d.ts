@@ -19,13 +19,13 @@ export declare function isDshProfileName(profile: string): boolean;
  */
 export declare function profileDir(profile: string, explicitDir?: string): string;
 /**
- * The in-box bundles dsh's profile templates install themselves — the ONLY
- * names the market hides from the installed list. Community plugins may
- * legitimately publish under the official scope (#28), so a whole-scope
- * filter would make them invisible and fail install validation.
+ * The in-box bundles dsh's profile templates install themselves. Community
+ * plugins may legitimately publish under the official scope (#28), so a
+ * whole-scope filter would make them invisible and fail install validation.
  * (Diagnosis and fix proposed in #28 by @Lograthmic.)
  */
 export declare const INBOX_BUNDLES: Set<string>;
+export declare function isDesktopBuiltinPlugin(name: string, spec: string | undefined): boolean;
 /** Community dependencies of the profile (in-box bundles filtered out). */
 export declare function readInstalled(profile: string, explicitDir?: string): Record<string, string>;
 /**

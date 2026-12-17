@@ -326,7 +326,7 @@ export function useMarketOperations(c: MarketOperationsIn) {
           if (lostRows.length > 0) {
             setRecords(list => patchRecord(list, updateRecordId, {
               state: 'warned',
-              reason: t('bundleRowsLostNoteCancelled').replace('{0}', lostRows.join(', ')),
+              reason: t('bundleRowsLostNote').replace('{0}', lostRows.join(', ')),
             }))
             setOperationsOpen(true)
           } else {
@@ -1109,7 +1109,7 @@ export function useMarketOperations(c: MarketOperationsIn) {
           if (lostRows.length > 0 && (body.reconciled === true || body.cancelled === true)) {
             setRecords(list => patchRecord(list, uninstallRecordId, {
               state: 'warned',
-              reason: t(body.cancelled === true ? 'uninstallBundleRowsLostNoteCancelled' : 'uninstallBundleRowsLostNote').replace('{0}', lostRows.join(', ')),
+              reason: t('uninstallBundleRowsLostNote').replace('{0}', lostRows.join(', ')),
             }))
             setOperationsOpen(true)
           } else {

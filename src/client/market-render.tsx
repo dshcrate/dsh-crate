@@ -65,7 +65,7 @@ type MarketRenderIn = { props: MarketSectionProps }
     'pendingBackup' | 'pendingDependencies' | 'pluginMenuUrl' | 'progressCurrent' | 'progressDone' |
     'progressLine' | 'progressPct' | 'progressPhase' | 'qInstalled' | 'records' | 'refreshNames' |
     'removedCount' | 'removingName' | 'repoHints' | 'repoIdentities' | 'restartNames' |
-    'restartNoticeDismissed' | 'setAddPanel' | 'setCapsOpen' | 'setCatsStuck' | 'setCommentsFor' |
+    'restartNoticeDismissed' | 'setAddPanel' | 'setCapsOpen' | 'setCat' | 'setCatsStuck' | 'setCommentsFor' |
     'setConfirming' | 'setDeletingGroup' | 'setGroupMenuFor' | 'setInstallError' |
     'setInstalledMenuName' | 'setPluginMenuUrl' | 'setRemoveConfirm' | 'setRenamingGroup' |
     'setStuckExpanded' | 'setTab' | 'setThemePanel' | 'setThemePick' | 'setVisibleCats' | 'skins' |
@@ -98,7 +98,7 @@ export function useMarketRender(c: MarketRenderIn) {
     progressPhase, props, qInstalled, quietUpdateSet, records, refreshNames,
     reminderBatchUpdatableNames, reminderUpdatableNames, removedCount,
     removingName, repoHints, repoIdentities, restartNames, restartNoticeDismissed, selfName,
-    setAddPanel, setCapsOpen, setCatsStuck, setCommentsFor, setConfirming, setDeletingGroup,
+    setAddPanel, setCapsOpen, setCat, setCatsStuck, setCommentsFor, setConfirming, setDeletingGroup,
     setGroupMenuFor, setInstallError, setInstalledMenuName, setPluginMenuUrl, setRemoveConfirm,
     setRenamingGroup, setStuckExpanded, setTab, setThemePanel, setThemePick, setVisibleCats, skins,
     stuckExpanded, surface, t, tab, themeSnap, toggleBlock, toggleFavorite, toggleRestart,
@@ -717,9 +717,13 @@ export function useMarketRender(c: MarketRenderIn) {
             <SourceTag plugin={p} lang={lang} />
             <PinnedNote plugin={p} t={t} />
             {category !== null && (
-              <span className={css.tag}>
-                {categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category}
-              </span>
+              <button
+                type="button"
+                className={css.tag}
+                title={t('filterCategory').replace('{0}', categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category)}
+                aria-label={t('filterCategory').replace('{0}', categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category)}
+                onClick={() => { setCat(category); setTab('discover') }}
+              >{categoryNames?.[category]?.[lang] || categoryNames?.[category]?.en || category}</button>
             )}
           </div>
           {/* Published date and a source link used to live here too — both

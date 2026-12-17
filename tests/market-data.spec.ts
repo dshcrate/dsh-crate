@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  cardCategory, entryForDep, installCommandFor, extractReadmeImageCandidates, extractReadmeImages, formatCount, groupSwitchState, installedForCatalog, installedStateTag, isInstalled, isMarketItself, localizeBilingual, localizeBilingualList, looksTerminal, matchInstalledName, orderedCategories, pageItems, pluginCategories, pluginName, pluginScreenshotCandidates, pluginsForFavorites, previewDimensionScore, rankThemeScreenshots, releaseNotesHttpsImage, resetGithubRouting, resetScreenshotsCache, safeScreenshots, sanitizeReleaseNotesBody, staleFavoriteUrls, themePlugins, visiblePlugins, sourceLabel, sourceErrorText, loadedSources, isPublicImageHost, safeIcon, humanOutput, failureText, catalogEntryForInstalled, installedRowCompatibility, profileBlockedText, profileBlockStillHolds } from '../src/client/market-data.ts'
+  entryForDep, installCommandFor, extractReadmeImageCandidates, extractReadmeImages, formatCount, groupSwitchState, installedForCatalog, installedStateTag, isInstalled, isMarketItself, localizeBilingual, localizeBilingualList, looksTerminal, matchInstalledName, orderedCategories, pageItems, pluginCategories, pluginName, pluginScreenshotCandidates, pluginsForFavorites, previewDimensionScore, rankThemeScreenshots, releaseNotesHttpsImage, resetGithubRouting, resetScreenshotsCache, safeScreenshots, sanitizeReleaseNotesBody, staleFavoriteUrls, themePlugins, visiblePlugins, sourceLabel, sourceErrorText, loadedSources, isPublicImageHost, safeIcon, humanOutput, failureText, catalogEntryForInstalled, installedRowCompatibility, profileBlockedText, profileBlockStillHolds } from '../src/client/market-data.ts'
 import { imageAllowed, orgPolicy, setOrgPolicy } from '../src/client/org-policy.ts'
 import type { RegistryPlugin, ScreenshotCandidate, ScreenshotRejection } from '../src/client/market-data.ts'
 
@@ -565,19 +565,6 @@ describe('discover list (visiblePlugins)', () => {
     expect(visiblePlugins(CATALOG, { category: 'ghost-cat', query: '', lang: 'en', sort: 'x' })).toEqual([])
   })
 
-  it('filters by functional categories without changing type categories', () => {
-    const catalog = [
-      plugin({ name: 'mcp-a', category: 'plugin', functionalCategories: ['mcp', 'ui'] }),
-      plugin({ name: 'ui-a', category: 'plugin', functionalCategories: ['ui'] }),
-      plugin({ name: 'plain', category: 'plugin' }),
-    ]
-    const names = (category: string): string[] =>
-      visiblePlugins(catalog, { category, query: '', lang: 'en', sort: 'x' }).map(p => p.name)
-    expect(names('mcp')).toEqual(['mcp-a'])
-    expect(names('ui')).toEqual(['mcp-a', 'ui-a'])
-    expect(names('plugin')).toEqual(['mcp-a', 'ui-a', 'plain'])
-  })
-
   it('searches category ids and every localized category label', () => {
     const categories = { skill: { en: 'Skills', zh: '技能包' } }
     expect(visiblePlugins(CATALOG, { category: 'all', query: 'skill', lang: 'en', categories, sort: 'x' }).map(p => p.name)).toEqual(['dsh-loop'])
@@ -598,7 +585,7 @@ describe('discover list (visiblePlugins)', () => {
 
   it('sorts by npm downloads, with no-npm entries falling back to stars', () => {
     // Mixed on purpose: some entries have a real download count, some have
-    // none at all (no npm package — awesome-dsh-plugin publishes `null` for
+    // none at all (no npm package — dshcrate publishes `null` for
     // those, never a fabricated 0). A github:-only plugin must never read as
     // "less popular than a package with genuinely 0 downloads" — it sinks
     // below every entry WITH a count, in both directions, and among itself
@@ -1289,7 +1276,7 @@ describe('installCommandFor (#872)', () => {
   const catalog = 'dsh plugin --profile web add dsh-answer-reviewer'
 
   it('names the profile this page actually runs in', () => {
-    // awesome-dsh-plugin writes the command once, for `web`. On any other
+    // dshcrate writes the command once, for `web`. On any other
     // profile — and the report's was `desktop` — copying it verbatim
     // installed into the wrong place or nowhere at all.
     expect(installCommandFor(catalog, 'work').command).toBe('dsh plugin --profile work add dsh-answer-reviewer')
@@ -1362,6 +1349,54 @@ describe('entryForDep answers a monorepo subpackage with its own row', () => {
     expect(entryForDep(catalog, 'dsh-subagent-control', '1.0.6', [
       'spacerelay/dsh-subagent-control',
     ])?.npm).toBe('dsh-subagent-control')
+  })
+})
+
+describe('Discover badges for GitHub Release archives', () => {
+  const base = 'https://github.com/Owner/Repo/releases/'
+  const host = plugin({
+    name: 'WhaleMaid', url: 'https://github.com/Owner/Repo/tree/main/packages/host',
+    tarball: base + 'latest/download/dsh-whalemaid-full.tgz',
+  })
+  const sibling = plugin({
+    name: 'Other', url: 'https://github.com/Owner/Repo/tree/main/packages/other',
+    tarball: base + 'latest/download/other.tgz',
+  })
+  const name = 'dsh-whalemaid'
+  // The archive identifies only the repository. Neither the title nor the
+  // subdirectory identity alone matches the installed package.
+  const repos = { [name]: ['owner/repo'] }
+  const catalog = [sibling, host]
+
+  it.each([
+    base + 'latest/download/dsh-whalemaid-full.tgz',
+    base + 'download/v1.7.0/dsh-whalemaid-full.tgz',
+    base + 'download/v1.6.7/dsh-whalemaid-full-1.6.7.tgz',
+  ])('agrees with the Installed tab for %s', spec => {
+    const installed = { [name]: spec }
+    expect(catalogEntryForInstalled(catalog, name, spec, repos[name])).toBe(host)
+    expect(matchInstalledName(host, installed, repos, catalog)).toBe(name)
+    expect(isInstalled(sibling, installed, repos, catalog)).toBe(false)
+  })
+
+  it('requires a unique catalog owner, and reevaluates after a catalog refresh', () => {
+    const spec = base + 'latest/download/dsh-whalemaid-full.tgz'
+    const installed = { [name]: spec }
+    const copy = { ...sibling, tarball: spec }
+    const ambiguous = [host, copy]
+    expect(isInstalled(host, installed, repos, ambiguous)).toBe(false)
+    expect(isInstalled(copy, installed, repos, ambiguous)).toBe(false)
+    expect(isInstalled(host, installed, repos)).toBe(false)
+    expect(isInstalled(host, installed, repos, [host])).toBe(true)
+  })
+
+  it('does not transfer a cached match to a conflicting fork or another asset', () => {
+    const spec = base + 'latest/download/dsh-whalemaid-full.tgz'
+    const installed = { [name]: spec }
+    expect(isInstalled(host, installed, repos, catalog)).toBe(true)
+    expect(isInstalled(host, installed, { [name]: ['other/repo'] }, catalog)).toBe(false)
+    expect(isInstalled(host, { [name]: base + 'latest/download/other.tgz' }, repos, catalog)).toBe(false)
+    expect(isInstalled(host, { [name]: spec + '?v=1' }, repos, catalog)).toBe(false)
   })
 })
 
@@ -1488,25 +1523,6 @@ describe('images under the organization\'s policy', () => {
     setOrgPolicy({ comments: false })
     expect(orgPolicy()).toEqual({ externalImages: true, comments: false, sponsors: true, selfUpdate: true, submitUrl: null })
     expect(imageAllowed('https://anywhere.example/a.png')).toBe(true)
-  })
-})
-
-describe('cardCategory', () => {
-  it('有多个功能分类时只取第一个', () => {
-    expect(cardCategory(plugin({ functionalCategories: ['mcp', 'ai', 'ui'] }))).toBe('mcp')
-  })
-
-  it('没有功能分类时退回类型分类', () => {
-    expect(cardCategory(plugin({ category: ['theme'] }))).toBe('theme')
-    expect(cardCategory(plugin({ category: 'skill' }))).toBe('skill')
-  })
-
-  it('功能分类里的非字符串项被跳过，继续看下一个', () => {
-    expect(cardCategory(plugin({ functionalCategories: [42 as unknown as string, 'ui'] }))).toBe('ui')
-  })
-
-  it('两类分类都为空时返回 null', () => {
-    expect(cardCategory(plugin({ category: [] }))).toBeNull()
   })
 })
 

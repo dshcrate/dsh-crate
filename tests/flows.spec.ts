@@ -2080,6 +2080,40 @@ describe('install flow', () => {
     expect(listed.json.installed['dsh-loop']).toBe('^1.0.0')
   })
 
+  it('hides DSH Desktop built-ins while keeping catalog dsh-tauri-* plugins on GET /installed (#1761)', async () => {
+    writeFileSync(join(profileDir('web'), 'package.json'), JSON.stringify({
+      dependencies: {
+        'dsh-loop': '^1.0.0',
+        'dsh-tauri': 'link:/app/resources/node_modules/dsh-tauri',
+        'dsh-tauri-archive': 'link:/app/resources/node_modules/dsh-tauri-archive',
+        'dsh-tauri-ui': 'link:/app/resources/node_modules/dsh-tauri-ui',
+        'dsh-tauri-monitor': '^1.0.0',
+        'dsh-tauri-turnrewind': '^0.2.0',
+        'dsh-taiwind': 'link:/app/resources/node_modules/dsh-taiwind',
+        'dsh-taurine': '^1.0.0',
+      },
+      dsh: { profile: { bundles: [
+        'dsh-loop',
+        'dsh-tauri',
+        'dsh-tauri-archive',
+        'dsh-tauri-monitor',
+        'dsh-tauri-turnrewind',
+        'dsh-tauri-ui',
+        'dsh-taiwind',
+      ] } },
+    }))
+
+    const listed = await bed.dispatch('GET', '/dsh-crate/installed')
+
+    expect(listed.status).toBe(200)
+    expect(Object.keys(listed.json.installed).sort()).toEqual([
+      'dsh-loop', 'dsh-taiwind', 'dsh-tauri-monitor', 'dsh-tauri-turnrewind', 'dsh-taurine',
+    ])
+    expect(listed.json.bundles).toEqual([
+      'dsh-loop', 'dsh-tauri-monitor', 'dsh-tauri-turnrewind', 'dsh-taiwind',
+    ])
+  })
+
   it('treats an install as success when pnpm wrote then the host boot hit EADDRINUSE (#975)', async () => {
     fake.npm['dsh-loop'] = { latest: '1.0.0', versions: { '1.0.0': { manifest: { dsh: {}, main: 'lib/index.js' }, artifacts: ['lib/index.js'] } } }
     fake.failAfterWriteStderrOnce = [
@@ -7022,6 +7056,29 @@ describe('theme flow', () => {
   it('rejects use-skin for non-theme or uninstalled packages', async () => {
     expect((await bed.dispatch('POST', '/dsh-crate/use-skin', { name: 'dsh-loop' })).status).toBe(400)
     expect((await bed.dispatch('POST', '/dsh-crate/use-skin', { name: 'ghost' })).status).toBe(400)
+  })
+
+  it('accepts use-skin for a scoped theme the catalog lists under a bare display name (#1433)', async () => {
+    const scoped = {
+      name: 'scoped-theme', owner: 'o', url: 'https://github.com/o/scoped-theme',
+      category: 'theme', npm: '@o/scoped-theme', description: {}, install: '', added: '',
+    }
+    registryModule.loadRegistry.mockImplementation(() => Promise.resolve({ ...REGISTRY, plugins: [...REGISTRY.plugins, scoped] }))
+    try {
+      fake.npm['@o/scoped-theme'] = {
+        latest: '1.0.0',
+        versions: { '1.0.0': { manifest: { dsh: {}, main: 'index.js' }, artifacts: ['index.js'] } },
+      }
+      const added = await bed.dispatch('POST', '/dsh-crate/install', { url: 'https://github.com/o/scoped-theme' })
+      expect(added.status).toBe(200)
+      // The profile key is the npm package name, which is what the client sends.
+      expect(installedSpec('@o/scoped-theme')).toBe('^1.0.0')
+      const r = await bed.dispatch('POST', '/dsh-crate/use-skin', { name: '@o/scoped-theme' })
+      expect(r.status).toBe(200)
+      expect(hot.mounts).toEqual(['@o/scoped-theme'])
+    } finally {
+      registryModule.loadRegistry.mockImplementation(() => Promise.resolve(REGISTRY))
+    }
   })
 })
 

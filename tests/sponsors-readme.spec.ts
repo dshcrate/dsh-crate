@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { linkFor, loadSponsors, readmeBlock, sponsorStripHtml } from '../scripts/sponsors.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+// 本仓赞助商联系邮箱为本地值，与上游 sponsor@dshmarket.com 不同。
 const MAILTO = 'mailto:fkysly@gmail.com?subject=dsh-crate%20Sponsorship'
 
 interface SponsorFixture {
@@ -82,7 +83,7 @@ describe('readmeBlock (scripts/sponsors.mjs)', () => {
   })
 })
 
-// 本仓 README 不展示赞助商（SHOW_SPONSORS=false），跳过只校验 README 赞助商区块的用例。
+// 本仓 SHOW_SPONSORS=false，README 不展示赞助商区块，故整块跳过。
 describe.skip('README sponsor sections', () => {
   const cases: Array<{
     file: string
@@ -124,10 +125,10 @@ describe.skip('README sponsor sections', () => {
     const sponsors = loadSponsors() as Array<{ id: string; urls?: Record<string, string>; plugins?: string[] }>
     expect(sponsors.map(s => s.id)).toEqual(['modelgo', 'qiniu', 'fenno', 'cheso', 'hualong', 'subrouter'])
     const cheso = sponsors.find(s => s.id === 'cheso')!
-    expect(linkFor(cheso, 'readme')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=github-readme')
-    expect(linkFor(cheso, 'site')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=website')
-    expect(linkFor(cheso, 'market')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=market')
-    expect(linkFor(cheso, 'plugin')).toBe('https://cheso.ai/agent?channel=dsh-crate&source=carousel')
+    expect(linkFor(cheso, 'readme')).toBe('https://cheso.ai/agent?channel=dsh-market&source=github-readme')
+    expect(linkFor(cheso, 'site')).toBe('https://cheso.ai/agent?channel=dsh-market&source=website')
+    expect(linkFor(cheso, 'market')).toBe('https://cheso.ai/agent?channel=dsh-market&source=market')
+    expect(linkFor(cheso, 'plugin')).toBe('https://cheso.ai/agent?channel=dsh-market&source=carousel')
 
     const subrouter = sponsors.find(s => s.id === 'subrouter')!
     const subrouterUrl = 'https://subrouter.ai/register?aff=DXAy&lang=zh'
@@ -145,18 +146,22 @@ describe.skip('README sponsor sections', () => {
     expect(enReadme.indexOf('Cheso')).toBeLessThan(enReadme.indexOf('HuaLongAI'))
 
     expect(enReadme).toContain(`<a href="${subrouterUrl}"><img src="assets/partners/subrouter.png" alt="SubRouter" width="150"></a>`)
-    expect(enReadme).toContain(`<td>SubRouterClaude, GPT, Gemini — one key, one click. Pay as you go.<br><a href="${subrouterUrl}">${subrouterUrl}</a></td>`)
+    expect(enReadme).toContain(`<td>Special thanks to SubRouter: new users receive one million tokens for signing up. With a single API key, you can call hundreds of models—including Claude, GPT-6.3 Astra, Gemini, DeepSeek, and Grok—at great prices, with no expiration on your balance. Tools such as Claude Code, Cursor, and DeepSeek Harness can be integrated with one click, freeing up more time for creation.<br><a href="${subrouterUrl}">${subrouterUrl}</a></td>`)
     expect(enReadme.indexOf('SubRouter')).toBeGreaterThan(enReadme.indexOf('HuaLongAI'))
 
     expect(zhReadme).toContain(`<a href="${subrouterUrl}"><img src="assets/partners/subrouter.png" alt="SubRouter" width="150"></a>`)
-    expect(zhReadme).toContain(`<td>SubRouter：Claude、GPT、Gemini、DeepSeek、Grok 一个密钥一键接入，按量付费、无需订阅。<br><a href="${subrouterUrl}">${subrouterUrl}</a></td>`)
+    expect(zhReadme).toContain(`<td>特别感谢 SubRouter，新用户注册就赠送百万 Token。Claude、GPT-6.3 Astra、Gemini、DeepSeek、Grok 等几百个模型，一个密钥任意调用，价格优惠、余额不过期。Claude Code、Cursor、DeepSeek Harness 等工具一键接入，把更多时间留给创造。<br><a href="${subrouterUrl}">${subrouterUrl}</a></td>`)
     expect(zhReadme.indexOf('SubRouter')).toBeGreaterThan(zhReadme.indexOf('华龙算力'))
 
     const strip = sponsorStripHtml(sponsors, 'en') as string
-    expect(strip).toContain('href="https://cheso.ai/agent?channel=dsh-crate&source=website"')
+    expect(strip).toContain('href="https://cheso.ai/agent?channel=dsh-market&source=website"')
     expect(strip).toContain('src="assets/cheso.png"')
     expect(strip).toContain(`href="${subrouterUrl}"`)
     expect(strip).toContain('src="assets/subrouter.png"')
+    expect(strip).toContain('title="SubRouter · Claude, GPT-6.3 &amp; Gemini, one-click integration."')
     expect(strip.indexOf('assets/subrouter.png')).toBeGreaterThan(strip.indexOf('assets/hualong.png'))
+
+    const stripZh = sponsorStripHtml(sponsors, 'zh') as string
+    expect(stripZh).toContain('title="SubRouter · Claude、GPT-6.3、Gemini 一键接入。"')
   })
 })

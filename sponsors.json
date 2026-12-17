@@ -12,7 +12,7 @@
       "en": "Enterprise AI model API",
       "ja": "エンタープライズ向け AI モデル API"
     },
-    "url": "https://modelgo.ai/?utm_source=dsh-crate&utm_medium=sponsorship&utm_content=readme&campaign_id=dsh-crate&ad_group_id=readme",
+    "url": "https://modelgo.ai/?utm_source=dsh-market&utm_medium=sponsorship&utm_content=readme&campaign_id=dsh-market&ad_group_id=readme",
     "logo": "assets/partners/modelgo.svg",
     "logoDark": "assets/partners/modelgo-dark.svg",
     "mark": "assets/partners/modelgo.svg",
@@ -48,7 +48,7 @@
       "en": "Enterprise MaaS platform",
       "ja": "エンタープライズ MaaS プラットフォーム"
     },
-    "url": "https://www.qiniu.com/ai/free-models/conatus-2026?utm_source=dsh-crate&utm_medium=oss&utm_campaign=comatus_202611&utm_content=readme",
+    "url": "https://www.qiniu.com/ai/free-models/conatus-2026?utm_source=dsh-market&utm_medium=oss&utm_campaign=comatus_202611&utm_content=readme",
     "logo": "assets/partners/qiniu.png",
     "mark": "assets/partners/qiniu-mark.png",
     "site": "site/assets/qiniu.png",
@@ -71,7 +71,7 @@
       "en": "API relay for coding models",
       "ja": "コーディング向けモデルの API 中継"
     },
-    "url": "https://api.fenno.ai/?utm_source=dsh-crate&utm_medium=oss&utm_campaign=fenno_202611&utm_content=readme",
+    "url": "https://api.fenno.ai/?utm_source=dsh-market&utm_medium=oss&utm_campaign=fenno_202611&utm_content=readme",
     "logo": "assets/partners/fenno.png",
     "mark": "assets/partners/fenno-mark.png",
     "site": "site/assets/fenno.png",
@@ -94,12 +94,12 @@
       "en": "AI creative product by Tencent",
       "ja": "Tencent の AI クリエイティブパートナー"
     },
-    "url": "https://cheso.ai/agent?channel=dsh-crate&source=github-readme",
+    "url": "https://cheso.ai/agent?channel=dsh-market&source=github-readme",
     "urls": {
-      "readme": "https://cheso.ai/agent?channel=dsh-crate&source=github-readme",
-      "site": "https://cheso.ai/agent?channel=dsh-crate&source=website",
-      "market": "https://cheso.ai/agent?channel=dsh-crate&source=market",
-      "plugin": "https://cheso.ai/agent?channel=dsh-crate&source=carousel"
+      "readme": "https://cheso.ai/agent?channel=dsh-market&source=github-readme",
+      "site": "https://cheso.ai/agent?channel=dsh-market&source=website",
+      "market": "https://cheso.ai/agent?channel=dsh-market&source=market",
+      "plugin": "https://cheso.ai/agent?channel=dsh-market&source=carousel"
     },
     "logo": "assets/partners/cheso.png",
     "logoDark": "assets/partners/cheso-dark.png",
@@ -131,7 +131,7 @@
       "en": "API relay for Codex, DeepSeek and Claude models",
       "ja": "Codex・DeepSeek・Claude モデルの API 中継"
     },
-    "url": "https://dsh-crate.hualong-ai.com/",
+    "url": "https://dsh-market.hualong-ai.com/",
     "logo": "assets/partners/hualong.png",
     "mark": "assets/partners/hualong-mark.png",
     "site": "site/assets/hualong.png",
