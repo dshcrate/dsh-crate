@@ -11,8 +11,9 @@
  * shape routes.ts owns.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeFileAtomicSync } from './atomic-write.ts'
 import { readMarketState, writeMarketState } from './hot.ts'
 import { applyBundleOrder, mergeOrder, readBundleRules, readBundleStack, validateOrder } from './order.ts'
 import { createProfileSnapshot, DEFAULT_MAX_SNAPSHOTS } from './snapshot.ts'
@@ -34,17 +35,6 @@ const MARKET_SELF_NAMES = new Set(['dsh-crate'])
 
 /** Maximum presets stored per profile (quota — issue #98 analysis). */
 export const MAX_PRESETS = 50
-
-/**
- * Atomic same-directory replace (write temp + rename): a crash mid-write can
- * never leave presets.json truncated, which would silently drop every saved
- * preset on the next read.
- */
-function writeFileAtomic(file: string, content: string): void {
-  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-  writeFileSync(temp, content)
-  renameSync(temp, file)
-}
 
 /** Drop the market's own names from a raw disabled list (strings only). */
 function sanitizeDisabled(disabled: unknown): string[] {
@@ -98,7 +88,7 @@ function readPresets(profileDir: string): Preset[] {
 
 function writePresets(profileDir: string, presets: Preset[]): void {
   mkdirSync(stateDir(profileDir), { recursive: true, mode: 0o700 })
-  writeFileAtomic(presetsFile(profileDir), `${JSON.stringify({ presets }, null, 2)}\n`)
+  writeFileAtomicSync(presetsFile(profileDir), `${JSON.stringify({ presets }, null, 2)}\n`)
 }
 
 /** All saved presets, newest first. */

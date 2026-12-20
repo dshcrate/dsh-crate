@@ -33,7 +33,7 @@ npm run typecheck
 npm run build:client
 ```
 
-`npm test` 会跑 `tests/brand-guard.spec.ts`，品牌、数据源、三语文案、视觉几何、赞助商开关共 31 项断言，任何一项红都说明同步把本地定制覆盖了。
+`npm test` 会跑 `tests/brand-guard.spec.ts`，品牌、数据源、三语文案、视觉几何、赞助商开关共 32 项断言，任何一项红都说明同步把本地定制覆盖了。
 
 ## 分类与处理
 
@@ -124,7 +124,7 @@ npm run build:client
 
 ### 防护断言
 
-`tests/brand-guard.spec.ts` 共 31 项，随 `npm test` 运行：
+`tests/brand-guard.spec.ts` 共 32 项，随 `npm test` 运行：
 
 | 组 | 覆盖内容 | 数量 |
 |---|---|---|
@@ -267,6 +267,13 @@ npm run build:client
 
 ## 同步后测试自检
 
+- [ ] `tests/style-tokens.spec.ts` 不能整文件取上游：本地把「`logoCell`/`logoPlug` 双半动画」改成了「`logoSweep` 三秒扫光」，取上游会让两条 logo 断言变红；只补 `button.tag` 字号新用例（2026-12-20）。
+- [ ] 新测试与夹具里的上游自识别要回写：`/dsh-market/*`、`'dshmarket'`、`node_modules/dshmarket`、`.dsh-market` 日志目录、`optionalBundles` 里的 `dshmarket` 全部改成 `dsh-crate`；`updates.ts` 的 `(name === 'dshmarket' || name === 'dsh-market')` 合并成单个 `dsh-crate`。
+- [ ] `src/client/locales.ts` 的 ru 字典会带上游品牌：`dsh-plugin-catalog`、`dsh-market-log.txt`、`plugin_market`，按本地 `https://dshcrate.com/data/index.json`、`dsh-crate-log.txt`、`plugin_crate` 回写；本仓 5 个独有键（3 个 `*RowsLostNoteCancelled`、`hostFilterLoading`、`ignoreAllUpdateNotices`）必须补进 ru，否则 `Record<MarketKey, string>` 缺键。
+- [ ] `MarketDialogs.tsx` 的版本输入依赖 `chooseVersion`/`installVersion`/`installVersionHint`、分组移动依赖 `groupMoveUp`/`groupMoveDown`、设置卡依赖 `setSelfBundled*`、更新说明依赖 `notesAllReleases`：中/英/日/ru 四份字典都要补齐。
+- [ ] `src/presets.ts` 虽在保护清单里，但 #1455 会把它整段改成 `writeFileAtomicSync`；同步时不要漏，本地 `stateDir()` 与 `MARKET_SELF_NAMES={'dsh-crate'}` 必须保留。
+- [ ] 上游 v1.88.6 的 main `ci` 仍红在 `web-e2e (windows-latest, 0.3.0-rc.3)`（self-reload 502，`outcome=restart-needed`，`the host reported done but the old code is still running`）；这是上游未修问题，不作为同步阻断条件。
+
 - [ ] `src/client/MarketLayout.tsx` 的 `Masonry` 在测量高度全为 0（jsdom、无布局引擎）时必须退回交替分列；否则 `market-section.client.spec.tsx` 的 masonry、Installed 排序、行菜单与冲突决策会连锁失败（2026-11-25 实际踩到 16 条）。
 - [ ] `tests/web/desktop-update.e2e.ts` 的官方桌面分支只在 dsh 0.2.1+ 运行；`updateBundle` 原地更新只在 0.2.2+ 断言。低于 0.2.1 的宿主必须在 `describe.skipIf` 跳过，否则 0.1.x / 0.2.0 的 e2e 会红。
 - [ ] `tests/client/market-section.client.spec.tsx` 里“市场自身不出现在 Installed”的断言用 `queryByTitle('dsh-crate')`，不能用 `queryByText`；头部仓库链接文字也是 `dsh-crate`，整屏文本查询会误命中。
@@ -277,6 +284,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-20 | v1.88.4 → v1.88.6（`382bb89d`） | v1.88.5：Installed 固定顺序与列、显式排序不被更新置顶打乱、打开 Installed 只重读本地（#1437/#1440/#1441）、数字开头 SHA 缩短（#1449）、桌面端内置市场自更新抑制（#1439）、dist-tag 解析与精确版本校验（#1404/#1436）、更新说明链接全部版本（#1193）、主题桥接兼容（#1448）、分类标签字号；v1.88.6：Windows 原子写重命名重试（#1455，新增 `src/atomic-write.ts`）、分组上移/下移（#1420）、俄语 locale（#1419）、版本选择默认折叠 | 本次提交（0.6.21） | 40 个上游文件全部落地（37 个源码/测试 + 版本号 + 构建产物）：5 个新增、12 个非保护取入、9 个保护文件三方合并（`routes.ts`/`client/index.ts` 各 1 处冲突）、9 个测试合并（`market-section` 6 处、`self-reload` 10 处冲突）；`presets.ts` 补并入 #1455 原子写；`locales.ts` 四语各 1,065 键；`style-tokens.spec.ts` 保留本地 `logoSweep` 适配；跳过 `README*`、`site/*`、`scripts/site-*`、上游版本号、`package-lock.json`、`client/client.js`（重建）；上游 main `ci` 的 windows 0.3.0-rc.3 self-reload 502 与本仓无关；测试基线 4,914 通过 / 9 跳过 |
 | 2026-12-17 | v1.88.3 → v1.88.4（`5cdbf235`） | `undici` 升 7.30.4（CVE-2026-141997）、#1371 卡片分类标签可点筛选且不与 chips 误命中、#1423 更新失败提示留在头部内边距、#1422 工作区 profile 的 pnpm overlay 补 `-w`、隐藏 DSH Desktop 内置 `dsh-tauri` 并按精确 spec 判内置、中断更新修复保留 GitHub 来源、scoped 主题按 npm 包名识别、备份超限点名条目、client chunk 注释跨系统归一化、CI 矩阵加 `0.3.0-rc.3` | 本次提交（0.6.20） | 上游 `ci`/`release`/`Build site` 绿，`Site health` 定时失败与插件无关；5 个非保护源码取入，8 个保护文件三方合并（`market-render.tsx` 1 处冲突：保留单分类渲染 + 上游可点筛选）；13 个测试取入并按单分类/无赞助商/品牌适配；补入 `scripts/normalize-chunk-comments.mjs`（测试依赖）；`sponsors.json` 外部 URL 恢复 `dsh-market`；CI 矩阵加 `0.3.0-rc.3`、`0.3.0-rc.2` 转为 Windows exclude；跳过 `README*`、`site/*`、`scripts/site-*`、`sponsors.json` 数据更新、`package-lock.json`、`client/client.js`（重建）；测试基线 4,876 通过 / 7 跳过 |
 | 2026-12-16 | v1.88.2 → v1.88.3（`037bb46e`） | 安全加固（build-env 环境过滤与本地限制、restore 策略/脚本剥离/npmrc 保护、catalogs/add SSRF 与云元数据拦截）、#1417 启动修复清除 brokenPlugins 与运行时错误栈、AI 搜索隐藏插件/重复 Enter/当前版本兼容性（#1406/#1410/#1414-#1416）、Installed 行按磁盘版本判兼容、INBOX_BUNDLES 加 acp-app/sdk-app、CI 加 0.3.0-rc.2 | 本次提交（0.6.19） | 上游 `ci`/`release`/`Build site` 绿；8 个服务端源码文件与 6 个测试跟随，4 个保护文件三方合并（`routes.ts` 4 处品牌/日志冲突）；`tests/catalogs.spec.ts` 目录地址回写 `dshcrate.com`；CI 矩阵加 `0.3.0-rc.2`；品牌回写 18 文件；跳过 `README*`、`sponsors.json`、`scripts/site-geo.mjs`、`package-lock.json`；测试基线 4,857 通过 / 7 跳过 |
 | 2026-12-14 | v1.88.1 → v1.88.2（`57aca961`） | #1402 宿主组件无 `dsh` 块视为跳过行（`notABundle`）、#1401 恢复横幅空壳判定与持久化关闭（`currentMtimeMs`、`isEmptyPatchShell`）、#1397 卸载失败按构建与依赖判定并保留修复记录（`stillInstalledAndDeclared`、`missingNote`）、#1396/#1227 git 更新检查失败标记与单行「无法检测更新」、#1384 取消路径 `droppedBundles` 提示、SubRouter 赞助位数据、`cordis-plugin-include@1.0.10` pin、CI 矩阵加 `0.3.0-rc.1` | 本次提交（0.6.18） | 上游 `ci`/`release`/`Build site` 绿，`Site health` 定时失败与插件无关；17 个源码/测试文件三方合并（2 个冲突手工解决），`client.js` 与 `lib/` 本地重建；品牌回写 10 处（测试 stub `/dsh-market/*` → `/dsh-crate/*`、临时目录名）；赞助商仅取数据与图片，`SHOW_SPONSORS=false` 保留；跳过 `README*`、`site/*`、`scripts/site-geo.mjs`、`scripts/build-site.mjs`、`site/page-template.html`、上游版本号、`client.js`；测试基线 4,830 通过 / 7 跳过 |

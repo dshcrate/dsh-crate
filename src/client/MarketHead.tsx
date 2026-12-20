@@ -222,7 +222,9 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
             className={tab === 'favorites' ? `${css.tab} ${css.on}` : css.tab}
             onClick={() => setTab('favorites')}
           >{t('tabFavorites') + (favoriteTabCount > 0 ? ' (' + favoriteTabCount + ')' : '')}</button>
-          <button className={tab === 'installed' ? `${css.tab} ${css.on}` : css.tab} onClick={() => { setTab('installed'); refreshInstalled(true) }}>
+          {/* Opening this tab rereads the local inventory, never the update
+              source (#1441). Explicit checks stay on their own buttons. */}
+          <button className={tab === 'installed' ? `${css.tab} ${css.on}` : css.tab} onClick={() => { setTab('installed'); refreshInstalled(undefined, undefined, true) }}>
             {t('tabInstalled') + (installedOtherCount > 0 ? ' (' + installedOtherCount + ')' : '')}
             {(hasUpdates || showMarketOffer || (tab !== 'installed' && pendingRestart > restartClosedAt)) && <StateDot state="error" size={7} className={css.dot} />}
           </button>
@@ -312,7 +314,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
               const plugin = record.url === undefined ? undefined : data?.plugins.find(p => p.url === record.url)
               if (plugin === undefined) return
               setRecords(list => drop(list, record.id))
-              doInstall(plugin, true)
+              doInstall(plugin, true, record.installVersion)
             }}
             onRunNow={runQueuedNow}
             onApproveBuilds={(record) => {
@@ -321,7 +323,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
               setRecords(list => drop(list, record.id))
               const plugin = record.url === undefined ? undefined : data?.plugins.find(p => p.url === record.url)
               approveAndRetry(names, () => {
-                if (plugin !== undefined) doInstall(plugin)
+                if (plugin !== undefined) doInstall(plugin, false, record.installVersion)
                 else doUpdate(record.name, record.updateOptions?.force, record.updateOptions?.restore, record.updateOptions?.compatVersion, false, record.updateOptions?.eligibleVersion, false, record.updateOptions?.compatibleVersion ?? null)
               })
             }}
@@ -602,7 +604,7 @@ export function MarketHead({ c }: { c: MarketHeadCtx }) {
                 const { plugin, updateName, names, updateOptions } = buildsSkipped
                 setBuildsSkipped(null)
                 approveAndRetry(names, () => {
-                  if (plugin !== undefined) doInstall(plugin)
+                  if (plugin !== undefined) doInstall(plugin, false, buildsSkipped.installVersion)
                   else if (updateName !== undefined) doUpdate(updateName, updateOptions?.force, updateOptions?.restore, updateOptions?.compatVersion, false, updateOptions?.eligibleVersion, false, updateOptions?.compatibleVersion ?? null)
                 })
               }}

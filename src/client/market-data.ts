@@ -434,6 +434,8 @@ export interface MarketStatus {
   version?: string
   /** Whether the profile package manager owns the market dependency. */
   selfManaged?: boolean
+  /** True when the desktop installer bundles the market as an optional bundle (#1439). */
+  selfHostBundled?: boolean
   /** Legacy single prefix for browser bundles predating githubRoutes. */
   githubProxy?: string | null
   /** Ordered per-service routes; null means the canonical GitHub URL. */
@@ -682,15 +684,17 @@ export interface MarketLocaleStore {
 }
 
 /** Match the languages for which the market registers its own dictionary. */
-export function marketUiLocale(active: string): 'zh-CN' | 'en' | 'ja' {
+export function marketUiLocale(active: string): 'zh-CN' | 'en' | 'ja' | 'ru-RU' {
   const language = active.toLowerCase().split(/[-_]/)[0]
-  return language === 'zh' ? 'zh-CN' : language === 'ja' ? 'ja' : 'en'
+  return language === 'zh' ? 'zh-CN' : language === 'ja' ? 'ja' : language === 'ru' ? 'ru-RU' : 'en'
 }
 
 /** Release versions get a prefix and commit targets get a short SHA. */
 export function displayLatest(latest: string): string {
-  if (/^\d/.test(latest)) return 'v' + latest
+  // Check commit SHAs before digit-leading versions (#1449): 10/16 of hex SHAs
+  // start with 0-9, and semver releases always carry dots so they never match.
   if (/^[0-9a-f]{12,40}$/i.test(latest)) return latest.slice(0, 7)
+  if (/^\d/.test(latest)) return 'v' + latest
   return latest
 }
 

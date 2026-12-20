@@ -320,4 +320,7 @@ options?: {
     holdYoungReleases?: boolean;
     releaseSources?: ReadonlyMap<string, CatalogReleaseSource>;
     hostCompatibility?: UpdateHostCompatibility;
+    hostBundledSelf?: {
+        runningVersion: string;
+    };
 }): Promise<Record<string, UpdateStatus>>;

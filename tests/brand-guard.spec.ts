@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-import { en, ja, zh } from '../src/client/locales.ts'
+import { en, ja, ru, zh } from '../src/client/locales.ts'
 import {
   MARK_FRAME,
   MARK_PATH_D,
@@ -130,6 +130,10 @@ describe('C. 品牌文案', () => {
     expect(ja.nav).toBe('プラグインボックス')
   })
 
+  it('11b. 俄语导航名跟随同一品牌', () => {
+    expect(ru.nav).toBe('Коробка плагинов')
+  })
+
   it('12. 设置卡片描述保持三语品牌', () => {
     expect(zh.setCardDesc).toBe('查看插件箱子版本与设置。')
     expect(en.setCardDesc).toBe('View the Plugin Crate version and settings.')
@@ -143,7 +147,7 @@ describe('C. 品牌文案', () => {
   })
 
   it('14. 索引源提示指向自家索引且不提官方上游目录', () => {
-    for (const dictionary of [zh, en, ja]) {
+    for (const dictionary of [zh, en, ja, ru]) {
       expect(dictionary.setIndexSourceHint).toContain('https://dshcrate.com/data/index.json')
       expect(dictionary.setIndexSourceHint).not.toContain('dsh-plugin-catalog')
     }
