@@ -179,6 +179,7 @@ describe('manifest host compatibility matrix', () => {
     expect(versions).toContain('0.3.0-alpha.1')
     expect(versions).toContain('0.3.0-rc.2')
     expect(versions).toContain('0.3.0-rc.3')
+    expect(versions).toContain('0.3.0-rc.4')
     for (const version of versions) {
       expect(satisfiesRange(version, range, { includePrerelease: true }), `${version} vs ${range}`).toBe(true)
     }

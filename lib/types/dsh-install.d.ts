@@ -53,6 +53,8 @@ export declare function hostBundledOptionalBundles(dshInstallDir?: string | null
  * @returns the previous source, so a caller can restore it on teardown.
  */
 export declare function setLauncherInstallAnchorSource(source: () => string | null): () => string | null;
+/** The install anchor currently published by the launcher, or null. */
+export declare function currentLauncherInstallAnchor(): string | null;
 /**
  * Host info read from the anchor a launcher published.
  *

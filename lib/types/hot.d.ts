@@ -148,6 +148,8 @@ export declare function patchBlockerReason(blocker: PatchBlocker, key?: string, 
  * `state.json` (disable choices + groups) deliberately survives.
  */
 export declare function cleanHotDir(profileDir: string): void;
+/** Absolute path to the profile's persisted market state file. */
+export declare function marketStatePath(profileDir: string): string;
 /** Persisted market state: the generic disable list plus custom groups. */
 export interface MarketState {
     /** Plugins the user switched off; replayed at every boot. */
