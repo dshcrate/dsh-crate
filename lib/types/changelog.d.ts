@@ -137,7 +137,7 @@ export interface UpdateNotes {
  * same contract the issue promised — a dialog that cannot load its data shows
  * a neutral statement, not an error.
  */
-export declare function updateNotesFor(profile: string, explicitDir: string | undefined, name: string, 
+export declare function updateNotesFor(profile: string, explicitDir: string | undefined, name: string,
 /** Exact version or Git SHA displayed as the update target. */
 target?: string): Promise<UpdateNotes>;
 export {};

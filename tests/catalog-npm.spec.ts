@@ -14,7 +14,11 @@
 
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { catalogFromPackage, fileFromTarball, fileFromTarballAsync } from '../src/catalog-npm.ts'
+import {
+  TarballTooLargeError, catalogFromPackage, fileFromTarball, fileFromTarballAsync, tarFileReaderAsync,
+} from '../src/catalog-npm.ts'
+import { extractFilesFromTarball } from '../src/tarball.ts'
+import { DEFAULT_MAX_TARBALL_DECOMPRESSED_BYTES } from '../src/tarball.ts'
 
 const CATALOG = { updated: '2026-08-22', count: 1, categories: {}, plugins: [{ name: 'p' }] }
 
@@ -93,7 +97,7 @@ describe('catalogFromPackage', () => {
   } = {}): void {
     requested = []
     const version = options.version ?? '2026.8.22'
-    const tarballUrl = `${options.tarballHost ?? REGISTRY}/awesome-dsh-plugin/-/awesome-dsh-plugin-${version}.tgz`
+    const tarballUrl = `${options.tarballHost ?? REGISTRY}/dshcrate/-/dshcrate-${version}.tgz`
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
       const url = String(input)
       requested.push(url)
@@ -112,7 +116,7 @@ describe('catalogFromPackage', () => {
 
   it('reads the catalog and reports the version it came from', async () => {
     stub()
-    await expect(catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')).resolves
+    await expect(catalogFromPackage(REGISTRY, 'dshcrate')).resolves
       .toEqual({ version: '2026.8.22', data: CATALOG })
   })
 
@@ -121,14 +125,14 @@ describe('catalogFromPackage', () => {
     // a mirror rewrites the field to its own host. Composing a URL from the
     // package name would send the download back to registry.npmjs.org.
     stub({ tarballHost: 'https://mirror.test/npm' })
-    await catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')
+    await catalogFromPackage(REGISTRY, 'dshcrate')
     expect(requested[1]).toContain('mirror.test')
     expect(requested[1]).not.toContain('registry.npmjs.org')
   })
 
   it('skips the download when the published version is the one already held', async () => {
     stub({ version: '2026.8.22' })
-    const result = await catalogFromPackage(REGISTRY, 'awesome-dsh-plugin', '2026.8.22')
+    const result = await catalogFromPackage(REGISTRY, 'dshcrate', '2026.8.22')
     expect(result).toEqual({ version: '2026.8.22', data: null })
     // Metadata only. Re-fetching a package we already hold would give back
     // most of the bytes this route exists to save.
@@ -137,7 +141,7 @@ describe('catalogFromPackage', () => {
 
   it('downloads when the published version has moved on', async () => {
     stub({ version: '2026.8.23' })
-    const result = await catalogFromPackage(REGISTRY, 'awesome-dsh-plugin', '2026.8.22')
+    const result = await catalogFromPackage(REGISTRY, 'dshcrate', '2026.8.22')
     expect(result.data).toEqual(CATALOG)
     expect(requested).toHaveLength(2)
   })
@@ -178,7 +182,7 @@ describe('catalogFromPackage', () => {
         }
         return new Response(body)
       }))
-      const result = catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')
+      const result = catalogFromPackage(REGISTRY, 'dshcrate')
       await vi.advanceTimersByTimeAsync(36_000)
       await expect(result).resolves.toEqual({ version, data: CATALOG })
     } finally { vi.useRealTimers() }
@@ -202,8 +206,8 @@ describe('catalogFromPackage', () => {
         }
         return new Response(body)
       }))
-      const result = catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')
-      const settled = expect(result).rejects.toThrow(/no new data for 15s while downloading awesome-dsh-plugin tarball \(received \d+ bytes\)/u)
+      const result = catalogFromPackage(REGISTRY, 'dshcrate')
+      const settled = expect(result).rejects.toThrow(/no new data for 15s while downloading dshcrate tarball \(received \d+ bytes\)/u)
       await vi.advanceTimersByTimeAsync(16_000)
       await settled
     } finally { vi.useRealTimers() }
@@ -216,13 +220,13 @@ describe('catalogFromPackage', () => {
   ] as const) {
     it(`throws so the caller can fall back when ${label}`, async () => {
       stub(options)
-      await expect(catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')).rejects.toThrow()
+      await expect(catalogFromPackage(REGISTRY, 'dshcrate')).rejects.toThrow()
     })
   }
 
   it('throws when the metadata names no tarball at all', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: '1.0.0' }), { status: 200 })))
-    await expect(catalogFromPackage(REGISTRY, 'awesome-dsh-plugin')).rejects.toThrow(/no version or tarball/)
+    await expect(catalogFromPackage(REGISTRY, 'dshcrate')).rejects.toThrow(/no version or tarball/)
   })
 
   /**
@@ -241,7 +245,7 @@ describe('catalogFromPackage', () => {
       }
       return new Response(tarballFixture(), { status: 200 })
     }))
-    await expect(catalogFromPackage('http://npm.example.internal/npm', 'awesome-dsh-plugin'))
+    await expect(catalogFromPackage('http://npm.example.internal/npm', 'dshcrate'))
       .resolves.toEqual({ version: '2026.8.22', data: CATALOG })
     return requested[1]!
   }
@@ -250,14 +254,33 @@ describe('catalogFromPackage', () => {
     return tarball([['package/plugins.json', JSON.stringify(CATALOG)]])
   }
 
-  it('resolves a root-relative dist.tarball against the registry host (#1117)', async () => {
-    expect(await relativeTarball('/awesome-dsh-plugin/-/awesome-dsh-plugin-2026.8.22.tgz'))
-      .toBe('http://npm.example.internal/awesome-dsh-plugin/-/awesome-dsh-plugin-2026.8.22.tgz')
+  /**
+   * The host root of a prefixed registry is usually some other site: there
+   * the URL answered an HTML page, and gunzip failed with "incorrect header
+   * check" (#1497).
+   */
+  it('keeps the registry prefix for a root-relative dist.tarball (#1497)', async () => {
+    expect(await relativeTarball('/dshcrate/-/dshcrate-2026.8.22.tgz'))
+      .toBe('http://npm.example.internal/npm/dshcrate/-/dshcrate-2026.8.22.tgz')
+  })
+
+  it('does not repeat a prefix the root-relative dist.tarball already carries (#1497)', async () => {
+    expect(await relativeTarball('/npm/dshcrate/-/dshcrate-2026.8.22.tgz'))
+      .toBe('http://npm.example.internal/npm/dshcrate/-/dshcrate-2026.8.22.tgz')
+  })
+
+  it('prefixes a root-relative package whose name starts like the prefix (#1497)', async () => {
+    expect(await relativeTarball('/npm-tools/-/npm-tools-2026.8.22.tgz'))
+      .toBe('http://npm.example.internal/npm/npm-tools/-/npm-tools-2026.8.22.tgz')
+  })
+
+  it('resolves a protocol-relative dist.tarball to that host (#1497)', async () => {
+    expect(await relativeTarball('//cdn.example.test/a.tgz')).toBe('http://cdn.example.test/a.tgz')
   })
 
   it('resolves a path with no leading slash under the registry prefix (#1117)', async () => {
-    expect(await relativeTarball('awesome-dsh-plugin/-/awesome-dsh-plugin-2026.8.22.tgz'))
-      .toBe('http://npm.example.internal/npm/awesome-dsh-plugin/-/awesome-dsh-plugin-2026.8.22.tgz')
+    expect(await relativeTarball('dshcrate/-/dshcrate-2026.8.22.tgz'))
+      .toBe('http://npm.example.internal/npm/dshcrate/-/dshcrate-2026.8.22.tgz')
   })
 
   it('leaves an absolute dist.tarball exactly as the registry wrote it (#1117)', async () => {
@@ -269,5 +292,66 @@ describe('catalogFromPackage', () => {
     const bytes = await fileFromTarballAsync(gz, 'package/plugins.json')
     expect(bytes?.toString('utf8')).toBe(JSON.stringify(CATALOG))
     expect(await fileFromTarballAsync(gz, 'package/missing.json')).toBeNull()
+  })
+
+  it('decompresses a catalog tarball larger than the 32 MiB general tarball cap (#1500)', async () => {
+    // Pad valid JSON past DEFAULT_MAX_TARBALL_DECOMPRESSED_BYTES (32 MiB).
+    // Spaces compress to ~35 KiB so the test stays fast while exercising the
+    // real inflation cap that broke 1.89.0-beta.1 once the catalog neared 32 MiB.
+    const padded = `${JSON.stringify(CATALOG)}${' '.repeat(DEFAULT_MAX_TARBALL_DECOMPRESSED_BYTES + 64 * 1024)}`
+    const largeGz = tarball([['package/plugins.json', padded]])
+
+    await expect(fileFromTarballAsync(largeGz, 'package/plugins.json')).rejects.toBeInstanceOf(TarballTooLargeError)
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.endsWith('/latest')) {
+        return new Response(JSON.stringify({
+          version: '2026.1225.40680',
+          dist: { tarball: `${REGISTRY}/dsh-plugin-catalog/-/dsh-plugin-catalog-2026.1225.40680.tgz` },
+        }), { status: 200 })
+      }
+      return new Response(largeGz, { status: 200 })
+    }))
+
+    await expect(catalogFromPackage(REGISTRY, 'dsh-plugin-catalog'))
+      .resolves.toEqual({ version: '2026.1225.40680', data: CATALOG })
+  })
+
+  it('throws TarballTooLargeError across sync, async, and reader helpers when a cap is exceeded (#1500)', async () => {
+    const gz = tarball([['package/plugins.json', JSON.stringify(CATALOG)]])
+    expect(() => fileFromTarball(gz, 'package/plugins.json', 512)).toThrow(TarballTooLargeError)
+    await expect(fileFromTarballAsync(gz, 'package/plugins.json', 512)).rejects.toBeInstanceOf(TarballTooLargeError)
+    await expect(tarFileReaderAsync(gz, 512)).rejects.toBeInstanceOf(TarballTooLargeError)
+
+    stub()
+    await expect(catalogFromPackage(REGISTRY, 'dshcrate', undefined, 'package/plugins.json', 512))
+      .rejects.toBeInstanceOf(TarballTooLargeError)
+  })
+})
+
+describe('tarball 入参校验', () => {
+  const fixture = tarball([['package/plugins.json', '{"plugins":[]}']])
+
+  it('空 wanted 直接报 TypeError，不发生解压', () => {
+    expect(() => fileFromTarball(fixture, '')).toThrow(TypeError)
+    expect(() => fileFromTarball(fixture, '   ')).toThrow(TypeError)
+    expect(() => extractFilesFromTarball(fixture, ['package/plugins.json', ''])).toThrow(TypeError)
+  })
+
+  it('非法解压上限报 RangeError，而不是被 zlib 误报成体积超限', () => {
+    for (const bad of [0, -1, Number.NaN, 1.5]) {
+      expect(() => fileFromTarball(fixture, 'package/plugins.json', bad)).toThrow(RangeError)
+      expect(() => extractFilesFromTarball(fixture, ['package/plugins.json'], bad)).toThrow(RangeError)
+    }
+  })
+
+  it('异步入口同样校验入参与上限', async () => {
+    await expect(fileFromTarballAsync(fixture, '')).rejects.toThrow(TypeError)
+    await expect(fileFromTarballAsync(fixture, 'package/plugins.json', -1)).rejects.toThrow(RangeError)
+    await expect(tarFileReaderAsync(fixture, 0)).rejects.toThrow(RangeError)
+    const read = await tarFileReaderAsync(fixture)
+    expect(() => read('')).toThrow(TypeError)
+    expect(read('package/plugins.json')?.toString('utf8')).toBe('{"plugins":[]}')
   })
 })

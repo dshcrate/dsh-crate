@@ -249,6 +249,7 @@ npm run build:client
   - `src/client/InstalledHostPreview.tsx` `InstalledHostPreviewDialog`（约 238 行）与 `PreviewList`（约 69 行，#1451 兼容性预览）
   - `src/client/MarketLayout.tsx` `LightboxImage`（约 60 行，v1.88.8 灯箱预加载）
   - `src/profile.ts` `readInstalledRepoEvidence`（约 77 行，#1474 增加 `git+https` 身份识别后超限）
+  - `src/tarball.ts`（v1.89.1 新增，上游原样英文注释；示例里的 `dsh-plugin-catalog` 是外部 npm 包名，不做品牌回写）
   - 上游原样新增模块（`src/installed-host-preview.ts`、`src/host-preview-versions.ts`、`src/client/InstalledHostPreview.tsx`）保留英文注释，与 `src/` 既有上游模块一致，不逐行翻译
 - v1.88.4 起取消分支的提示统一用非 Cancelled 文案：`market-operations.ts`（更新、卸载）与 `market-install.ts`（安装）三处必须用 `bundleRowsLostNote` / `installBundleRowsLostNote` / `uninstallBundleRowsLostNote`；本地保留的 `*RowsLostNoteCancelled` 三语键已无引用，留着不影响，但不要再接回代码，否则 #1384 用例红
 - v1.88.4 新增 `tests/normalize-chunk-comments.spec.ts` 依赖 `scripts/normalize-chunk-comments.mjs`；只取测试不取脚本会 `Cannot find module`，该脚本属于测试依赖，必须同轮取入
@@ -271,6 +272,13 @@ npm run build:client
 - [ ] 最后 `grep -c "dshmarket\|dsh-market\|Plugin Market\|插件市场\|awesome-dsh-plugin" client/client.js`，期望 0；外部赞助商 URL（`dsh-market.hualong-ai.com`、`utm_source=dsh-market` 等）允许留在数据里，不计入代码品牌命中。
 
 ## 同步后测试自检
+
+- [ ] v1.89.1 的 `ci.yml` 带了一个 `sponsors-guard` job（调用不存在的 `scripts/sponsors-rollout.mjs`），跳过赞助商子系统时必须整段删除，否则 PR 上必红；同时把提交入口改回 `https://dshcrate.com/submit`、`dsh-market` 命名空间说明改回 `dsh-crate`（2026-12-27）。
+- [ ] **动态赞助商子系统不要导回**：上游 v1.89 起的 `src/sponsors.ts`、`sponsors-verify.ts`、`sponsors-store.ts`、`sponsors-rollout.ts`、`sponsors-builtin.generated.ts`、`sponsors-keys.ts` 与 `sponsors-release.yml` 均属被跳过子系统；`routes.ts` 的 `/dsh-market/sponsors*` 路由、page0 赞助商预算、`MarketSection` 的赞助商生命周期 effect、`MarketTabs` 的 `SponsorErrorBoundary` 都随之不取，合并时若出现这些片段直接丢弃（2026-12-27）。
+- [ ] 跨插件跳转协议名 `dsh://market/...` 与 `dshmarket://go-install/...` 是**外部契约**，不参与品牌回写；`market-jump.ts`/`open-request.ts` 里的协议前缀与 client 产物中的同名命中属正常。
+- [ ] `registry.spec.ts` 的 #1489 三条依赖上游多源目录（多个 host、6/4 次尝试），本仓单源 `dshcrate.com` 只有一次重试：断言需改为「保留 transport code、同主机重试不误报 DNS（2 次调用）」；#1500 的 npm 镜像 tarball 用例本仓无回退链，保持 `it.skip`。
+- [ ] `tests/brand-guard.spec.ts` 第 18 项的禁用词表在上游 v1.89 被改成了品牌词本身，合并后必须恢复为上游品牌（`Plugin Market`/`插件市场`/`dsh-market`/`dshmarket`/`dsh-plugin-catalog`），否则本仓自己的品牌会被判为残留。
+- [ ] tsdown 合并默认参数时会生成带行尾空格的 `lib/*.js`（如 `catalog-npm.js` 的 `file = 'package/plugins.json', `）；提交前跑一次 `git diff --check` 并对 `lib/` 做 rstrip，避免触发工作区规范。
 
 - [ ] 整文件取上游测试时，品牌回写要覆盖**属性名与包名子串**，不只是引号里的 `dsh-market`：`data-dsh-market-root`（e2e 选择器）、`p-dsh-market-*` / `@p-dsh-market/`（patch 夹具）、模板字符串里的 `# dsh-market`、`dshmarket 1.81.1` 日志夹具都会被带回上游品牌，且 `skipIf` 可能把失败掩盖成跳过（2026-12-24）。
 - [ ] `package.json` 新增 `engines.dsh` 后，`tests/compatibility.spec.ts` 会同时校验 peer 与 engines 两条范围；CI 矩阵里新增宿主版本时，两处范围和矩阵要同一轮更新，否则该用例必红（2026-12-24）。
@@ -301,6 +309,7 @@ npm run build:client
 
 | 日期 | 上游范围 | 采纳提交 | 本地提交 | 跳过项与原因 |
 |---|---|---|---|---|
+| 2026-12-27 | v1.88.11 → v1.89.1（`95e8ce9e`） | DSH 0.4.0-rc.1 兼容（矩阵/兼容测试）、#1502 bundle 更新前缺失检查、#1468 离线本地分组编辑、#1504 多 catalog DNS 提示、#1489 失败 cause code、#1499 跨插件市场跳转协议、#1497/#1500 tarball 前缀与体积上限、#1491 卸载后 HMR 同步、#1493 预设保存控件、#1484 分类 chips 收窄 | 本次提交（0.6.24） | 33 个非赞助商文件全部落地；**动态赞助商子系统整体跳过**（`sponsors.ts`/`sponsors-verify.ts`/`sponsors-store.ts`/`sponsors-rollout.ts`/`sponsors-builtin.generated.ts`/`sponsors-keys.ts`/schema/rollout 脚本/sponsors-release 工作流与 8 个 sponsors 测试），保持静态 `sponsors.generated.ts` + `SHOW_SPONSORS=false`；跳过 `site/*`、README、上游版本号、`client/client.js`（重建）；测试基线 5,014 通过 / 11 跳过 |
 | 2026-12-24 | v1.88.8 → v1.88.11（`e228b538`） | #1481 DSH 0.4.0 兼容（`engines.dsh >=0.1.0-rc.7`、peer `^0.4.0-alpha.1`、矩阵加 `0.3.0-rc.5`/`0.4.0-alpha.1`、lockfile 同步）、#1474 识别 pnpm 回写的 `git+https` 规格并接受重写式重装、#1466 具名 pnpm 错误优先于 Windows abort 退出码、#1469 `dsh-subagent-*` provider 恢复可开关、#1473 Tasks 层级与对比度、#1476 详情页隐藏安装命令折叠、#1475 桌面端「已取消操作收尾中」提示、#1483 华龙 logo、tokenbank 置顶（受 `SHOW_SPONSORS` 门控） | 本次提交（0.6.23） | 33 个上游文件：5 个保护文件三方合并（`package.json` 回 HEAD 后手补 engines/peer）、14 个非保护取入、2 个既有测试三方合并；矩阵 `0.3.0-rc.4` 与 `0.4.0-alpha.1` 转 Windows exclude、`0.3.0-rc.5` 双平台；跳过 `site/*`、`scripts/build-site.mjs`、`scripts/site-content.mjs`、`scripts/site-geo.mjs`、README、`telemetry/worker.js`、上游版本号、`package-lock.json`、`client/client.js`（重建）；测试基线 4,961 通过 / 10 跳过 |
 | 2026-12-21 | v1.88.6 → v1.88.8（`be75b052`） | #1451 Installed 宿主兼容性预览（新增 `installed-host-preview.ts`、`host-preview-versions.ts`、`InstalledHostPreview.tsx`，含更新/Release 检查与 scoped registry 回退修复）、#1463 通知快照缓存（`routes.ts`/`profile.ts`/`hot.ts`/`patch.ts`）、#1464 verify 忽略被注释的 `configForms.get`、v1.88.8 仅合成器动效与瀑布流增量加载、灯箱预加载（`MarketLayout`/`MarketImages`/CSS/`tsdown` CSS 注入）、矩阵加 `0.3.0-rc.4`、`0.3.0-rc.3` 转 Windows exclude（本地裁剪，规避上游同题的 self-reload 502） | 本次提交（0.6.22） | 40 个上游文件全部落地（30 个源码/测试 + 版本号 + 构建产物）；3 个新增源码 + 10 个新测试；8 个保护文件三方合并（`package.json` 仅有版本冲突，直接回 HEAD 后升版）；`locales.ts` 四语各 1,102 键；`market-section`/`verify` 测试 0 冲突；`motion-perf` 官网用例跳过（本仓无 `site/`）；跳过 `site/*`、`scripts/build-site.mjs`、`scripts/site-content.mjs`、`build-site.yml`、上游版本号、`package-lock.json`、`client/client.js`（重建）；测试基线 4,951 通过 / 10 跳过 |
 | 2026-12-20 | v1.88.4 → v1.88.6（`382bb89d`） | v1.88.5：Installed 固定顺序与列、显式排序不被更新置顶打乱、打开 Installed 只重读本地（#1437/#1440/#1441）、数字开头 SHA 缩短（#1449）、桌面端内置市场自更新抑制（#1439）、dist-tag 解析与精确版本校验（#1404/#1436）、更新说明链接全部版本（#1193）、主题桥接兼容（#1448）、分类标签字号；v1.88.6：Windows 原子写重命名重试（#1455，新增 `src/atomic-write.ts`）、分组上移/下移（#1420）、俄语 locale（#1419）、版本选择默认折叠 | 本次提交（0.6.21） | 40 个上游文件全部落地（37 个源码/测试 + 版本号 + 构建产物）：5 个新增、12 个非保护取入、9 个保护文件三方合并（`routes.ts`/`client/index.ts` 各 1 处冲突）、9 个测试合并（`market-section` 6 处、`self-reload` 10 处冲突）；`presets.ts` 补并入 #1455 原子写；`locales.ts` 四语各 1,065 键；`style-tokens.spec.ts` 保留本地 `logoSweep` 适配；跳过 `README*`、`site/*`、`scripts/site-*`、上游版本号、`package-lock.json`、`client/client.js`（重建）；上游 main `ci` 的 windows 0.3.0-rc.3 self-reload 502 与本仓无关；测试基线 4,914 通过 / 9 跳过 |

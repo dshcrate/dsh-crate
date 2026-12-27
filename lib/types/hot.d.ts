@@ -515,7 +515,7 @@ export declare function hotMount(ctx: HotContext, profileDir: string, packageNam
  * in every boot — this is what makes them behave like normal plugins.
  * @returns names that were mounted.
  */
-export declare function mountClientOnlyDeps(ctx: HotContext, profileDir: string, 
+export declare function mountClientOnlyDeps(ctx: HotContext, profileDir: string,
 /** The host's install directory; `undefined` finds it, `null` means "do not look". */
 hostDirectory?: string | null): Promise<string[]>;
 /**

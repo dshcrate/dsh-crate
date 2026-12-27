@@ -126,7 +126,7 @@ export declare function peerGateRemedy(gate: PeerGate): {
  * compatibility.json takes effect without a market restart.
  */
 export declare function defaultHostRuntimeFacts(activeProfileDir: string): HostRuntimeFacts;
-export declare function verifyActivation(profile: string, name: string, live?: ReadonlySet<string>, explicitDir?: string, isDisabled?: boolean, hostFacts?: HostRuntimeFacts, loaderObserved?: boolean, 
+export declare function verifyActivation(profile: string, name: string, live?: ReadonlySet<string>, explicitDir?: string, isDisabled?: boolean, hostFacts?: HostRuntimeFacts, loaderObserved?: boolean,
 /**
  * The host's OWN row for this package exists and has no fiber (#1023).
  * The loader creates an entry before it imports the module, so an entry

@@ -18,7 +18,9 @@ export type LogLevel = 'info' | 'warn' | 'error';
  * @param event - short machine-ish event name (e.g. `install`, `hot-mount`).
  * @param detail - free-form context; credentials and home paths are masked.
  */
-export declare function logEvent(level: LogLevel, event: string, detail: string): void;
+export declare function logEvent(level: LogLevel, event: string, detail: string, options?: {
+    fallbackFile?: string;
+}): void;
 /**
  * Append events to a profile-owned file, or stop doing so.
  *
@@ -27,7 +29,7 @@ export declare function logEvent(level: LogLevel, event: string, detail: string)
  * configure, so one long-lived profile cannot grow it without bound.
  * @param file - the sink file, or null to disable persistence.
  */
-export declare function configurePersistentLog(file: string | null): void;
+export declare function configurePersistentLog(file: string | null): () => void;
 /**
  * The newest persisted lines, for the export's prior-session section.
  * @param file - the sink file to read.

@@ -182,6 +182,11 @@ export declare class CatalogLoadError extends Error {
  * @throws when nothing could be loaded; {@link CatalogLoadError} carries the per-source detail.
  */
 export declare function loadRegistry(region?: Region): Promise<Registry>;
+type CatalogFailure = {
+    source: string;
+    reason: string;
+    dnsHost?: string;
+};
 /**
  * A catalog failure with the facts needed to classify it, in the message
  * itself.
@@ -193,7 +198,5 @@ export declare function loadRegistry(region?: Region): Promise<Registry>;
  * entirely (measured on Node 25), so a machine whose only route out is a
  * proxy fails here every time while every other tool on it works.
  */
-export declare function describeFetchFailure(error: unknown, elapsedMs: number, attempts?: number, failures?: readonly {
-    source: string;
-    reason: string;
-}[]): string;
+export declare function describeFetchFailure(error: unknown, elapsedMs: number, attempts?: number, failures?: readonly CatalogFailure[]): string;
+export {};

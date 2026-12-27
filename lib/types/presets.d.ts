@@ -34,7 +34,9 @@ export declare function listPresets(profileDir: string): Preset[];
  * validated against the current community bundles so a stale snapshot can
  * never be stored.
  */
-export declare function savePreset(profileDir: string, name: unknown, bundleOrder: unknown, disabled: unknown): PresetResult;
+export declare function savePreset(profileDir: string, name: unknown, bundleOrder: unknown, disabled: unknown,
+/** The host's own installation anchor, when it gave one (#781 review). */
+dshInstallDir?: string | null): PresetResult;
 /** Delete a named preset. */
 export declare function deletePreset(profileDir: string, name: unknown): PresetResult;
 /** The concrete change a preset apply would make — computed BEFORE writing. */
@@ -77,7 +79,7 @@ export interface PresetMismatch {
  * reports the mismatch alongside the still-computable changes (relative
  * order + enabled/disabled diffs over the intersection).
  */
-export declare function previewPreset(profileDir: string, name: unknown, 
+export declare function previewPreset(profileDir: string, name: unknown,
 /** The host's own installation anchor, when it gave one (#781 review). */
 dshInstallDir?: string | null): PresetResult & {
     changes?: PresetChange;
@@ -89,6 +91,6 @@ dshInstallDir?: string | null): PresetResult & {
  * then write the bundle order and the disable list. The response carries the
  * change preview so the UI can report exactly what moved.
  */
-export declare function applyPreset(profileDir: string, name: unknown, maxSnapshots?: number, 
+export declare function applyPreset(profileDir: string, name: unknown, maxSnapshots?: number,
 /** The host's own installation anchor, when it gave one (#781 review). */
 dshInstallDir?: string | null): PresetApplyResult;

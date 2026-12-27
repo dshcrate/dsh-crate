@@ -16,7 +16,7 @@
  * Everything else stays informational: `*`, prerelease-vs-`*` artifacts,
  * unparseable ranges, and optional peers never produce a risk here.
  */
-import { type CheckOptions, type DuplicateName, type PeerRisk, type PeerWarning, type PeerVerdict } from './check.ts';
+import { type CheckOptions, type CheckReport, type DuplicateName, type PeerRisk, type PeerWarning, type PeerVerdict } from './check.ts';
 export type CompatibilityRisk = PeerRisk;
 export type CompatibilityWarning = PeerWarning;
 /** Re-exported so consumers can keep importing PeerVerdict from this module. */
@@ -61,6 +61,8 @@ export declare function classifyPeer(plugin: string, peer: string, range: string
 export declare function isOptionalPeer(profileDirectory: string, plugin: string, peer: string): boolean;
 /** Evaluate the current profile with the same machinery `/dsh-crate/check` uses. */
 export declare function assessCompatibility(profileDirectory: string, options?: CheckOptions): CompatibilityAssessment;
+/** Reuse the update preflight's bundle scan for the compatibility baseline. */
+export declare function assessCompatibilityFromReport(profileDirectory: string, report: CheckReport): CompatibilityAssessment;
 /** Risks present after a mutation but absent before it. */
 export declare function introducedRisks(before: CompatibilityAssessment, after: CompatibilityAssessment): CompatibilityRisk[];
 /**

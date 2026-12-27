@@ -35,6 +35,7 @@ import { isSettled, type OperationRecord, pruneSettled, restoreSettled, serializ
 import type { RecoveryView } from './RecoveryPanel.tsx'
 import { exportMarketLog } from './self-check.ts'
 import { claimOpenPlugin, pendingOpenPlugin, subscribeOpenPlugin } from './open-request.ts'
+import { matchPluginTarget } from './market-jump.ts'
 import { readInstalledSort, readSortChoice, rememberInstalledSort, rememberSortChoice } from './sort-preference.ts'
 import {
   installedRepoHints,
@@ -349,19 +350,19 @@ const t = props.t
   const [confirming, setConfirming] = useState<RegistryPlugin | null>(null)
   const [openPluginUnavailable, setOpenPluginUnavailable] = useState(false)
   const openPluginUnavailableDone = useCallback(() => setOpenPluginUnavailable(false), [])
-  // The /find-plugin card names a specific catalog entry by repository URL.
+  // /find-plugin cards and external market jump requests name a catalog entry by URL, npm package, name, or owner/repo.
   const openRequest = useSyncExternalStore(subscribeOpenPlugin, pendingOpenPlugin, () => null)
   useEffect(() => {
     if (openRequest === null || data === null) return
     if (!claimOpenPlugin(openRequest)) return
-    const entry = data.plugins.find(plugin => plugin.url === openRequest)
+    const entry = matchPluginTarget(data.plugins, openRequest.target)
     setTab('discover')
     setOpenPluginUnavailable(entry === undefined)
     setConfirming(entry ?? null)
   }, [openRequest, data])
   /** The plugin whose comment thread is open, or null. */
   const [commentsFor, setCommentsFor] = useState<RegistryPlugin | null>(null)
-  
+
   /**
    * Every mutating operation the user started. Records outlive the card that
    * started them, so paginating or searching cannot take a pending decision
@@ -668,7 +669,7 @@ const t = props.t
   const [pluginMenuUrl, setPluginMenuUrl] = useState<string | null>(null)
   const [installedMenuName, setInstalledMenuName] = useState<string | null>(null)
   const [clearingStale, setClearingStale] = useState(false)
-  
+
   const [compatibilityNotice, setCompatibilityNotice] = useState<CompatibilityNotice | null>(null)
   const [rollingBack, setRollingBack] = useState(false)
   /** Log export lifecycle for visible feedback (#84): idle → busy → done/fail. */

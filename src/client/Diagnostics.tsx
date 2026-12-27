@@ -984,6 +984,7 @@ export function Diagnostics(props: { t: Translate }) {
       <CollapsibleSection title={t('snapSection')} open={snapOpen} onToggle={() => setSnapOpen(o => !o)}>
         <SnapshotPanel t={t} open={snapOpen} onRefresh={refresh} />
       </CollapsibleSection>
+
     </div>
   )
 }

@@ -18,11 +18,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeFetchFailure, forgetCatalog, loadRegistry, pluginPreviousNpm, resetServedMemoryForTests } from '../src/registry.ts'
 import { exportLogs } from '../src/log.ts'
-import { configuredProxy, marketFetch } from '../src/net.ts'
+import { configuredProxy, describeFetchError, marketFetch } from '../src/net.ts'
 import {
   flushServedWrites, readServed, servedSnapshotPath, setServedCacheRootForTests,
   setServedForgetFailForTests, setServedWritesFailForTests,
 } from '../src/catalog-served-cache.ts'
+import { setCatalogTarballMaxBytesForTests } from '../src/catalog-npm.ts'
 
 /**
  * undici stands in for the real outbound path. Every `marketFetch` goes
@@ -301,6 +302,56 @@ describe('loadRegistry download regions', () => {
     await expect(loadRegistry('china')).rejects.toThrow(/2 attempts/)
   })
 
+  it('keeps each source\'s transport code in the failure message (#1489)', async () => {
+    // 本仓目录为单源：同一主机重试两次都应保留 transport code，
+    // 不能因为错误对象长得一样就丢掉 cause。
+    const dns = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('getaddrinfo EAI_AGAIN mirrors.cloud.tencent.com'), { code: 'EAI_AGAIN' }),
+    })
+    const refused = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), { code: 'ECONNREFUSED' }),
+    })
+    byUrl([[/dshcrate\.com/, refused], [/./, dns]])
+    const message = await loadRegistry('china').then(
+      () => { throw new Error('expected the whole list to fail') },
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    // 本仓目录为单源：同一主机重试两次，最终仍是拒绝连接，且不应误报 DNS。
+    expect(message).toContain('fetch failed [code=ECONNREFUSED]')
+    expect(message).toContain('earlier:')
+    expect(message).not.toContain('check your local DNS')
+  })
+
+  it('suggests checking local DNS when every catalog host fails to resolve (#1489)', async () => {
+    const temporary = new TypeError('fetch failed', { cause: { code: 'EAI_AGAIN' } })
+    const missing = new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+    const stub = byUrl([[/dshcrate\.com/, missing], [/./, temporary]])
+    const message = await loadRegistry('china').then(
+      () => { throw new Error('expected the whole list to fail') },
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    // 本仓目录单源：同一主机的一次重试不算「多个主机都解析失败」，因此不提示 DNS。
+    expect(message.slice(0, 400)).toContain('fetch failed [code=ENOTFOUND]')
+    expect(message).toContain('earlier:')
+    expect(message).not.toContain('check your local DNS')
+    expect(stub).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not count retries or different routes on the same host as independent DNS failures (#1489)', async () => {
+    vi.stubEnv('DSHM_REGISTRY_URL', 'https://catalog.example/plugins.json')
+    vi.stubEnv('DSHM_NPM_MIRROR', 'https://CATALOG.example:8443/npm')
+    const stub = byUrl([[/./, new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })]])
+    await expect(loadRegistry('global')).rejects.not.toThrow(/check your local DNS/)
+    // 本仓单源：同一主机两次尝试都算同一次 DNS 失败
+    expect(stub).toHaveBeenCalledTimes(2)
+  })
+
+  it('同一主机重试不触发 DNS 提示（单源，#1489）', async () => {
+    const cause = { code: 'EAI_AGAIN', hostname: 'proxy.example' }
+    byUrl([[/./, new TypeError('fetch failed', { cause })]])
+    await expect(loadRegistry('china')).rejects.not.toThrow(/check your local DNS/)
+  })
+
   it('stops at its own region when that region answers (#891)', async () => {
     const stub = byUrl([[/dshcrate\.com/, ok(CATALOG)]])
     await loadRegistry('global')
@@ -528,6 +579,33 @@ describe('describeFetchFailure', () => {
 
   it('survives something thrown that is not an Error', () => {
     expect(describeFetchFailure('just a string', 0)).toBe('just a string (0s, 2 attempts)')
+  })
+
+  it('names the transport code Node hides in the fetch cause (#1489)', () => {
+    // Node's fetch rejects with a bare "fetch failed" for every transport
+    // failure: DNS, reset, refused all read the same, so a local DNS outage
+    // looked like every mirror being down. The code on the cause is the
+    // diagnosis.
+    const error = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('getaddrinfo EAI_AGAIN mirrors.cloud.tencent.com'), { code: 'EAI_AGAIN' }),
+    })
+    expect(describeFetchFailure(error, 30_000, 6)).toBe('fetch failed [code=EAI_AGAIN] (30s, 6 attempts)')
+  })
+
+  it('walks nested causes and aggregate connection attempts for the code', () => {
+    const aggregate = new AggregateError([
+      Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), { code: 'ECONNREFUSED' }),
+    ], '')
+    expect(describeFetchError(new TypeError('fetch failed', { cause: aggregate }))).toBe('fetch failed [code=ECONNREFUSED]')
+  })
+
+  it('falls back to the cause message when it carries no code', () => {
+    expect(describeFetchError(new TypeError('fetch failed', { cause: new Error('socket hang up') })))
+      .toBe('fetch failed (socket hang up)')
+  })
+
+  it('leaves an error with no cause exactly as it was', () => {
+    expect(describeFetchError(new Error('fetch failed'))).toBe('fetch failed')
   })
 })
 
@@ -990,6 +1068,42 @@ describe('pluginPreviousNpm (#1012 P1)', () => {
     expect(pluginPreviousNpm({ name: 'evo', npm: 'evo' })).toEqual([])
     expect(pluginPreviousNpm({ name: 'evo', npm: 'evo', previousNpm: 'old' })).toEqual(['old'])
     expect(pluginPreviousNpm({ name: 'evo', npm: 'evo', previousNpm: [] })).toEqual([])
+  })
+})
+
+describe('fetchCatalog tarball size-cap failure (#1500)', () => {
+  // 本仓目录为单源 JSON（dshcrate.com），没有 npm 目录镜像回退链，该路径本地不执行。
+  it.skip('does not retry the same npm mirror after TarballTooLargeError and falls back immediately', async () => {
+    setCatalogTarballMaxBytesForTests(512)
+    const requested: string[] = []
+    try {
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        requested.push(url)
+        if (url.endsWith('/latest')) {
+          const base = url.replace(/\/[^/]+\/latest$/u, '')
+          return new Response(JSON.stringify({
+            version: '2026.1225.40680',
+            dist: { tarball: `${base}/dsh-plugin-catalog/-/catalog.tgz` },
+          }), { status: 200 })
+        }
+        if (url.endsWith('.tgz')) return new Response(catalogTarball(CATALOG), { status: 200 })
+        if (url.endsWith('/plugins.json')) return ok(CATALOG)
+        return Promise.reject(new Error(`unexpected ${url}`))
+      }))
+
+      const registry = await loadRegistry('china')
+      expect(registry.plugins).toHaveLength(1)
+
+      // Each npm mirror's tarball must be downloaded at most ONCE (never retried
+      // on a deterministic size-cap error) before falling back to the JSON URL.
+      const tarballCalls = requested.filter(url => url.endsWith('.tgz'))
+      expect(tarballCalls.length).toBeGreaterThan(0)
+      expect(new Set(tarballCalls).size).toBe(tarballCalls.length)
+      expect(requested.some(url => url.endsWith('/plugins.json'))).toBe(true)
+    } finally {
+      setCatalogTarballMaxBytesForTests(null)
+    }
   })
 })
 

@@ -93,3 +93,38 @@ export declare function marketFetch(url: string, given?: {
     body?: string;
     redirect?: 'follow' | 'manual';
 }): Promise<Response>;
+export declare class ResponseBodyTooLargeError extends Error {
+    readonly maxBytes: number;
+    constructor(label: string, maxBytes: number);
+}
+/**
+ * Read a fetch `Response` body incrementally while enforcing a hard byte cap.
+ * Rejects immediately on an oversized `Content-Length` header or as soon as
+ * streamed chunks cross `maxBytes` — cancelling the underlying stream rather
+ * than buffering an unbounded body in memory first.
+ */
+export declare function readResponseBytesLimited(response: Response, maxBytes: number, label?: string): Promise<Buffer>;
+/**
+ * A failed request as text, including the transport code Node hides in
+ * `error.cause`.
+ *
+ * Node's `fetch` rejects with a bare `fetch failed` for every transport
+ * failure and puts the real reason on the cause — `EAI_AGAIN` when this
+ * machine's DNS cannot resolve, `ECONNRESET` / `UND_ERR_SOCKET` when the
+ * connection broke. Reporting only `error.message` made a local DNS outage
+ * look identical to every mirror being down: the user saw six sources "fetch
+ * failed" and could not tell which side to check (#1489). Causes nest
+ * (undici wraps per-address attempts in an AggregateError), so walk the
+ * chain for a code and, failing that, for a message that adds something.
+ *
+ * @param error - whatever the request rejected with.
+ * @returns the outer message plus `[code=…]`, or `(cause message)` when the
+ *   cause carried no code. Unchanged when the error has no cause.
+ */
+export declare function describeFetchError(error: unknown): string;
+/** Keep the transport code and failed lookup separate from the text shown to users. */
+export declare function fetchErrorDetails(error: unknown): {
+    reason: string;
+    code: string | null;
+    hostname?: string;
+};

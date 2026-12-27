@@ -18,46 +18,10 @@
  * to the origin registry — verified against the Tencent mirror, which serves
  * its own host in that field.
  */
-/**
- * `dist.tarball` as an absolute URL.
- *
- * A registry behind a path prefix — Nexus, Verdaccio, a reverse proxy — may
- * answer that field as a relative path (`/dsh-plugin-catalog/-/…`). pnpm
- * resolves it against the registry; passing it straight to `fetch` threw
- * "Failed to parse URL" instead, the npm source dropped out of the list, and
- * the market read the catalog from somewhere else without saying so (#1117).
- *
- * Relative resolution follows the URL rules: a value starting with `/` is
- * root-relative and a bare path is relative to the registry's own directory,
- * which is where the registry serves it from. Nothing is rewritten when the
- * field is already absolute.
- */
-export declare function absoluteTarballUrl(tarball: string, registry: string): string;
-/**
- * One file's bytes from a gzipped tar, or null when it is not in there.
- *
- * @param gz - the gzipped tarball.
- * @param wanted - the exact entry name, npm-style (`package/plugins.json`).
- */
-export declare function fileFromTarball(gz: Buffer, wanted: string): Buffer | null;
-/**
- * Async variant that decompresses on libuv's worker pool so a multi-megabyte
- * catalog tarball does not stall the host Node event loop (#1338).
- */
-export declare function fileFromTarballAsync(gz: Buffer, wanted: string): Promise<Buffer | null>;
-/**
- * A reader over one decompressed tarball, for callers that need several
- * entries out of the same download (#1260).
- *
- * The row-id precheck reads the package manifest and then the patch files the
- * manifest names; calling `fileFromTarballAsync` per file would gunzip the
- * same multi-megabyte artifact several times. Decompressing once and asking
- * for entries afterwards keeps the check off the install's critical path.
- *
- * @param gz - the gzipped tarball.
- * @returns a lookup: exact entry name → bytes, or null when absent.
- */
-export declare function tarFileReaderAsync(gz: Buffer): Promise<(wanted: string) => Buffer | null>;
+import { TarballTooLargeError, absoluteTarballUrl, fileFromTarball, fileFromTarballAsync, tarFileReaderAsync } from './tarball.ts';
+export { TarballTooLargeError, absoluteTarballUrl, fileFromTarball, fileFromTarballAsync, tarFileReaderAsync };
+/** Override the unpacked catalog tarball ceiling in tests without allocating 256 MiB. */
+export declare function setCatalogTarballMaxBytesForTests(maxBytes: number | null): void;
 /**
  * The catalog carried by a published package, and the version it came from.
  *
@@ -72,9 +36,11 @@ export declare function tarFileReaderAsync(gz: Buffer): Promise<(wanted: string)
  *   the published version is the one already held.
  * @throws when the package, the tarball or the file inside it cannot be read.
  */
-export declare function catalogFromPackage(registry: string, pkg: string, known?: string, 
+export declare function catalogFromPackage(registry: string, pkg: string, known?: string,
 /** The entry to extract; the catalog package carries `plugins.json`, companions theirs. */
-file?: string): Promise<{
+file?: string,
+/** Unpacked tar ceiling; matches the JSON catalog's `MAX_BODY_BYTES` (#1500). */
+maxDecompressedBytes?: number): Promise<{
     version: string;
     data: unknown | null;
 }>;

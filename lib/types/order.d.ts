@@ -14,6 +14,27 @@
  */
 /** Profile bundles that ship with the dsh host and must stay put (#98). */
 export declare const INBOX_BUNDLES: Set<string>;
+/**
+ * True when the installation anchor points inside an Electron `app.asar`
+ * archive. Inside an archive every filesystem probe answers "absent", so the
+ * host's own `@deepseek-ai/*` bundles cannot be told from community ones by
+ * name alone (#676, #1281, #1402); the layout is the only reliable signal.
+ *
+ * It used to be two fixed name lists — `dsh-experimental-agent-team-profile`
+ * as a bundle, `dsh-mcp-client` as a loader — and every name a Desktop build
+ * shipped that was not on them reproduced the same false "will fail to boot".
+ * A list of which bundles a host ships cannot be maintained from inside a
+ * market that cannot see the host.
+ */
+export declare function isPackagedDesktopInstall(dshInstallDir: string | null): boolean;
+/**
+ * Bundle names the running host supplies in-box and that must stay put: the
+ * fixed in-box list, plus on a packaged Desktop build every `@deepseek-ai/*`
+ * bundle (the host owns that scope there even inside app.asar). Shared with
+ * check.ts so the check report, ordering, trial validation and presets all
+ * draw the same community boundary (#1493).
+ */
+export declare function isHostProvidedBundle(name: string, dshInstallDir: string | null): boolean;
 /** The bundle stack as it appears in the profile manifest. */
 export interface BundleStack {
     /** Full ordered list from dsh.profile.bundles. */
@@ -34,14 +55,19 @@ export interface OrderConflict {
     name: string;
     reason: string;
 }
-/** Read the profile's bundle stack (empty when the manifest is unreadable). */
-export declare function readBundleStack(profileDir: string): BundleStack;
+/**
+ * Read the profile's bundle stack (empty when the manifest is unreadable).
+ * `dshInstallDir` selects the host layout: a packaged Desktop install owns
+ * every `@deepseek-ai/*` bundle, so those are fixed host bundles rather than
+ * reorderable community ones (#1493).
+ */
+export declare function readBundleStack(profileDir: string, dshInstallDir?: string | null): BundleStack;
 /**
  * Read each bundle's declared ordering rules from its package manifest
  * (`dsh.bundle.order.{before,after}` — a list of bundle package names).
  * Unresolvable packages and missing declarations contribute nothing.
  */
-export declare function readBundleRules(profileDir: string): BundleRule[];
+export declare function readBundleRules(profileDir: string, dshInstallDir?: string | null): BundleRule[];
 /**
  * Check a bundle order against the declared before/after rules. Rules naming
  * bundles outside `order` are ignored (a rule for a not-yet-installed bundle
@@ -57,7 +83,7 @@ export declare function validateOrder(bundleNames: string[], rules: BundleRule[]
  * not a permutation of the community bundles (duplicates, additions,
  * omissions, official names).
  */
-export declare function mergeOrder(bundles: string[], newOrder: string[]): {
+export declare function mergeOrder(bundles: string[], newOrder: string[], dshInstallDir?: string | null): {
     ok: true;
     bundles: string[];
 } | {
@@ -77,7 +103,7 @@ export declare function mergeOrder(bundles: string[], newOrder: string[]): {
  * cycle report when the constraints cannot be satisfied (references to
  * unlisted bundles ignored).
  */
-export declare function suggestOrder(bundleNames: string[], rules: BundleRule[]): {
+export declare function suggestOrder(bundleNames: string[], rules: BundleRule[], dshInstallDir?: string | null): {
     ok: true;
     order: string[];
 } | {
@@ -91,7 +117,7 @@ export declare function suggestOrder(bundleNames: string[], rules: BundleRule[])
  * omissions). On any failure the manifest is left untouched.
  * @returns the new full stack on success, or an error description.
  */
-export declare function applyBundleOrder(profileDir: string, newOrder: string[]): {
+export declare function applyBundleOrder(profileDir: string, newOrder: string[], dshInstallDir?: string | null): {
     ok: true;
     bundles: string[];
 } | {

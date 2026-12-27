@@ -180,7 +180,7 @@ describe('profile manifest writers under a real Windows file lock (#1455)', () =
   }
 
   it.runIf(process.platform === 'win32')('addProfileBundle writes through a transient EPERM lock', async () => {
-    const file = writeManifest(['@deepseek-ai/dsh-base', 'dshmarket'])
+    const file = writeManifest(['@deepseek-ai/dsh-base', 'dsh-crate'])
     const lock = await holdExclusiveReader(file, 300)
     try {
       expect(addProfileBundle(dir, 'dsh-postgres-backends')).toBe(true)
@@ -188,7 +188,7 @@ describe('profile manifest writers under a real Windows file lock (#1455)', () =
       await lock.done
     }
     const manifest = JSON.parse(readFileSync(file, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
-    expect(manifest.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', 'dshmarket', 'dsh-postgres-backends'])
+    expect(manifest.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', 'dsh-crate', 'dsh-postgres-backends'])
     expect(readdirSync(dir)).toEqual(['package.json'])
   }, 20000)
 

@@ -98,7 +98,7 @@ export type Preflight = {
  */
 export declare function preflightBuild(packageDir: string): Promise<Preflight>;
 /** What a reload attempt came to. */
-export type SelfReloadOutcome = 
+export type SelfReloadOutcome =
 /** The host cannot replace modules (or the market is not an installed package here). */
 {
     state: 'unsupported';

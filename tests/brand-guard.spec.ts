@@ -177,7 +177,7 @@ describe('C. 品牌文案', () => {
 
   it('18. 品牌面文件没有上游品牌残留', () => {
     const brandFiles = ['src/client/locales.ts', 'locale/zh.json', 'locale/en.json', 'package.json']
-    const banned = ['Plugin Market', '插件市场', 'dsh-plugin-catalog']
+    const banned = ['Plugin Market', '插件市场', 'dsh-plugin-catalog', 'dsh-market', 'dshmarket']
     const offenders = brandFiles.flatMap(file => {
       const text = readRoot(file)
       return banned.filter(word => text.includes(word)).map(word => `${file}: ${word}`)

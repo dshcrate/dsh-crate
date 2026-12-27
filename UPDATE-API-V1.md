@@ -11,7 +11,7 @@
 > not to move it, and it is how this reaches `stable`.
 
 
-`dshmarket` exposes a small, versioned, same-origin JSON API for plugin-owned
+`dsh-crate` exposes a small, versioned, same-origin JSON API for plugin-owned
 update surfaces. It lets a plugin show its own update button without spawning a
 package manager, copying the Market installation algorithm, or binding to the
 Market UI's private response fields.
@@ -19,7 +19,7 @@ Market UI's private response fields.
 All responses carry:
 
 ```json
-{ "schema": "dsh-crate/update-api/v1" }
+{ "schema": "dsh-market/update-api/v1" }
 ```
 
 Clients must discover the API before enabling mutation controls:
@@ -41,7 +41,7 @@ GET /dsh-crate/api/v1/updates/summary
 
 ```json
 {
-  "schema": "dsh-crate/update-api/v1",
+  "schema": "dsh-market/update-api/v1",
   "checked": 12,
   "updatable": 3,
   "packages": [
@@ -112,6 +112,12 @@ pnpm provides it. Terminal operations include:
 - `refreshRequired` and `restartRequired` outcomes;
 - a stable failure code, bounded user-facing message and retryability;
 - whether a compatibility rollback is currently available.
+
+If another enabled plugin is already missing, the update stops before
+changing the requested package. The failure code is `MISSING_OTHER_BUNDLE`
+with `retryable: false`. With `busyPolicy: "drain"` the initial check can
+return HTTP `422` before an operation is queued. Show the message so the
+user can reinstall the missing plugin or remove its declaration before retrying.
 
 For npm updates, Market verifies the package version that pnpm actually placed
 on disk before reporting success. This prevents pnpm's release-age policy or a
