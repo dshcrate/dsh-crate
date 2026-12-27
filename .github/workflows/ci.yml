@@ -187,7 +187,11 @@ jobs:
         # path this lane drives is the web profile's, unchanged.
         dsh: ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.4.0-rc.1']
         exclude:
-          # 本仓只跑 0.2.2 起的宿主线；Windows 只保留 rc.5 一条，rc.3/rc.4/0.4.0-rc.1 因 self-reload 502（上游同题）仅跑 Linux。
+          # 本仓只跑 0.2.2 起的宿主线；Windows 只保留 0.3.0-rc.5 一条。
+          # 0.2.2-rc.5 与 rc.3/rc.4/0.4.0-rc.1 在 Windows 上稳定复现 self-reload 502
+          # （宿主 reconcile 报告完成后旧代码仍在跑），这些线只跑 Linux。
+          - os: windows-latest
+            dsh: '0.2.2-rc.5'
           - os: windows-latest
             dsh: '0.3.0-rc.3'
           - os: windows-latest
