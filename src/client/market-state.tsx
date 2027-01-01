@@ -7,7 +7,7 @@ import {
   type ActivationInfo,
   api,
   type GistExportResult,
-  type HostCompatibilityMap,
+  type InstalledCompatibilityMap,
   type InstalledMap,
   type InstalledRepoHints,
   type InstalledRepoIdentities,
@@ -72,7 +72,7 @@ let cachedLocalDescriptions: Record<string, string> = {}
  * it is cached with the installed list it belongs to — a remount that starts
  * from an empty map would flash every chip back to "reading".
  */
-let cachedInstalledCompatibility: HostCompatibilityMap = {}
+let cachedInstalledCompatibility: InstalledCompatibilityMap = {}
 let cachedRepoIdentities: InstalledRepoIdentities | null = null
 let cachedRepoHints: InstalledRepoHints | null = null
 interface UpdateCheckSnapshot {
@@ -292,10 +292,10 @@ const t = props.t
   const [installed, setInstalledState] = useState<InstalledMap>(cachedInstalled ?? {})
   const [localDescriptions, setLocalDescriptionsState] = useState<Record<string, string>>(() => cachedLocalDescriptions)
   const setLocalDescriptions = useCallback(cacheState(value => { cachedLocalDescriptions = value }, setLocalDescriptionsState), [])
-  const [installedCompatibility, setInstalledCompatibilityState] = useState<HostCompatibilityMap>(
+  const [installedCompatibility, setInstalledCompatibilityState] = useState<InstalledCompatibilityMap>(
     () => cachedInstalledCompatibility)
   const setInstalledCompatibility = useCallback(
-    cacheState((value: HostCompatibilityMap) => { cachedInstalledCompatibility = value }, setInstalledCompatibilityState),
+    cacheState((value: InstalledCompatibilityMap) => { cachedInstalledCompatibility = value }, setInstalledCompatibilityState),
     [],
   )
   const [repoIdentities, setRepoIdentitiesState] = useState<InstalledRepoIdentities>(cachedRepoIdentities ?? {})
@@ -374,13 +374,21 @@ const t = props.t
   /** The synthetic install task rebuilt from dshm-pending after a remount. */
   const recoveredInstall = useRef<{ id: string; url: string; name?: string } | null>(null)
   /** The local task tracking dshm-updating, either awaiting its reply or recovering it. */
-  const pendingUpdate = useRef<{ recordId: string; recovering: boolean } | null>(null)
+  const pendingUpdate = useRef<{ recordId: string; recovering: boolean; onSettled?: () => void } | null>(null)
+  /**
+   * Local update rows whose reply was lost in this mount (#1532). Kept as
+   * defense-in-depth alongside batch pause (`onSettled`) so an overlapping
+   * update can never orphan a lost-reply row until two idle polls retire it.
+   */
+  const recoveringUpdateIds = useRef<Set<string>>(new Set())
+  const [recoveringUpdateCount, setRecoveringUpdateCount] = useState(0)
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
       pendingUpdate.current = null
+      recoveringUpdateIds.current.clear()
     }
   }, [])
   /**
@@ -703,7 +711,7 @@ const t = props.t
   useEffect(() => { notifyUpdatePreferencesChanged() }, [ignoredUpdateNames])
   const [updatingName, setUpdatingName] = useState<string | null>(null)
   /** Update-notes dialog (#294): which row opened it, and what it resolved to. */
-  const [notesFor, setNotesFor] = useState<{ name: string; current: string | null; latest: string | null; target: string | null; repoUrl: string | null } | null>(null)
+  const [notesFor, setNotesFor] = useState<{ name: string; current: string | null; latest: string | null; target: string | null; displayTarget: string | null; repoUrl: string | null } | null>(null)
   const [updateNotes, setUpdateNotes] = useState<ResolvedNotes | null>(null)
   const [notesState, setNotesState] = useState<'loading' | 'ready' | 'fail'>('loading')
   const notesRequest = useRef<AbortController | null>(null)
@@ -1275,10 +1283,8 @@ const t = props.t
         // The chips on this list describe the versions this list shows, so
         // they arrive with it: the discovery scan can only answer for the
         // catalog's version, which lags the profile (#1406).
-        if (body.installedCompatibility !== null && typeof body.installedCompatibility === 'object'
-          && !Array.isArray(body.installedCompatibility)) {
-          setInstalledCompatibility(body.installedCompatibility as HostCompatibilityMap)
-        }
+        setInstalledCompatibility(body.installedCompatibility !== null && typeof body.installedCompatibility === 'object'
+          && !Array.isArray(body.installedCompatibility) ? body.installedCompatibility as InstalledCompatibilityMap : {})
         if (!listOnly && notification !== undefined) {
           cachedInstalledReady = true
           setInstalledReady(true)
@@ -1459,7 +1465,7 @@ const t = props.t
     pendingUpdate, pluginMenuUrl, pluginsYRef, presetOpen, profileBlockRef, profileBlocked,
     profileName, progressCurrent, progressDone, progressLine, progressPct, progressPhase, q,
     qFavorites, qInstalled, qThemes, reconnectRound, reconnecting, records, recoveredInstall,
-    recovery, recoveryBusy, recoveryKeep, recoveryOpen, refreshInstalled, refreshNames,
+    recoveringUpdateCount, recoveringUpdateIds, recovery, recoveryBusy, recoveryKeep, recoveryOpen, refreshInstalled, refreshNames,
     refreshRequest, rememberPassword, removeConfirm, removedCount, removingName, renamingGroup,
     renamingValue, repairStatusRequest, replacing, repoHints, repoIdentities, resetDiscoverSearch,
     hostCaps, resetThemeSearch, restartEnabled, restartHold, restartHoldRef, restartNames,
@@ -1483,7 +1489,7 @@ const t = props.t
     setNotingName, setOperationsOpen, setPendingBackup, setPendingDependencies, setPluginMenuUrl,
     setPresetOpen, setProgressCurrent, setProgressDone, setProgressLine, setProgressPct,
     setProgressPhase, setQ, setQFavorites, setQInstalled, setQThemes, setReconnectRound,
-    setReconnecting, setRecords, setRecovery, setRecoveryBusy, setRecoveryKeep, setRecoveryOpen,
+    setReconnecting, setRecords, setRecoveringUpdateCount, setRecovery, setRecoveryBusy, setRecoveryKeep, setRecoveryOpen,
     setRefreshNames, setRememberPassword, setRemoveConfirm, setRemovedCount, setRemovingName,
     setRenamingGroup, setRenamingValue, setReplacing, setHostCaps, setRestartEnabled, setRestartHold,
     setRestartNames, setRestartNoticeDismissed, setRestartReachable, setRestarting,

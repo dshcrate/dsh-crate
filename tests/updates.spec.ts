@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkUpdates, compatibleUpdateInHistory, compareVersions, fetchNpmLatest, invalidateUpdates, isUpgrade, readVersionMaturity, resolveDesktopMatureUpdate } from '../src/updates.ts'
 import { setNpmrcHome, setNpmrcProfileDir } from '../src/npmrc.ts'
+import { displayLatest, offeredUpdateVersion } from '../src/client/market-data.ts'
 
 describe('compareVersions', () => {
   it('orders by major, minor, then patch', () => {
@@ -741,6 +742,42 @@ describe('checkUpdates — github pins', () => {
       'web', true, profileWith(GENERATION, OLD, '1.13.1'), new Map([['themer', 'beta']]), new Map([['themer', 'themer']]),
     )
     expect(result.themer).toMatchObject({ kind: 'generation', current: '1.13.1', latest: '1.14.0-beta.1', updateAvailable: false })
+  })
+
+  it('prefers host-provided installation bundle version over a stale profile copy and suppresses updates (#1539)', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'dshm-host-bundle-')), 'profiles', 'desktop')
+    const bundle = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+    mkdirSync(join(dir, 'node_modules', ...bundle.split('/')), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      dependencies: { [bundle]: '0.2.2-rc.3' },
+      dsh: { profile: { bundles: [bundle] } },
+    }))
+    writeFileSync(join(dir, 'node_modules', ...bundle.split('/'), 'package.json'), JSON.stringify({
+      name: bundle,
+      version: '0.2.2-rc.3',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ version: '0.4.0-rc.2' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const result = await checkUpdates('desktop', false, dir, new Map(), new Map(), new Map(), {
+      hostProvidedBundles: new Map([[bundle, { version: '0.4.0-rc.2' }]]),
+    })
+    expect(result[bundle]).toEqual({
+      kind: 'generation',
+      version: '0.4.0-rc.2',
+      current: '0.4.0-rc.2',
+      latest: null,
+      updateAvailable: false,
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Changing the host-reported version invalidates the cache without needing force=true.
+    const next = await checkUpdates('desktop', false, dir, new Map(), new Map(), new Map(), {
+      hostProvidedBundles: new Map([[bundle, { version: '0.4.0' }]]),
+    })
+    expect(next[bundle]).toMatchObject({ kind: 'generation', version: '0.4.0', current: '0.4.0', updateAvailable: false })
   })
 })
 
@@ -1545,7 +1582,7 @@ describe('checkUpdates — a floating git install follows the repository\'s vers
     const spec = 'git+https://github.com/zouyuxuan122/dsh-our-free-model.git'
     stubGitAndRaw(HEAD, '2.0.0')
     const result = await checkUpdates('web', true, profileWith(spec, OLD))
-    expect(result.themer).toMatchObject({ kind: 'github', version: '2.0.0', current: OLD, latest: HEAD, updateAvailable: false })
+    expect(result.themer).toMatchObject({ kind: 'github', version: '2.0.0', current: OLD, latest: '2.0.0', updateAvailable: false })
     // Not an update, but not "up to date" either: the badge names the
     // unreleased HEAD so a user who wants those commits knows the row lags.
     expect(result.themer.unreleasedCommit).toBe(HEAD)
@@ -1555,7 +1592,7 @@ describe('checkUpdates — a floating git install follows the repository\'s vers
     const spec = 'git+https://github.com/zouyuxuan122/dsh-our-free-model.git'
     stubGitAndRaw(HEAD, '2.1.0')
     const result = await checkUpdates('web', true, profileWith(spec, OLD))
-    expect(result.themer).toMatchObject({ current: OLD, latest: HEAD, updateAvailable: true })
+    expect(result.themer).toMatchObject({ current: OLD, latest: '2.1.0', latestCommit: HEAD, updateAvailable: true })
     // A real release is an update; the unreleased-commits badge must not say
     // anything beside it.
     expect(result.themer.unreleasedCommit).toBeUndefined()
@@ -1577,7 +1614,7 @@ describe('checkUpdates — a floating git install follows the repository\'s vers
     // updateAvailable true; only the version rule turns it off.
     stubGitAndRaw(HEAD, '2.0.0')
     const result = await checkUpdates('web', true, profileWithCodeload('github:owner/themer', OLD))
-    expect(result.themer).toMatchObject({ kind: 'github', current: OLD, latest: HEAD, updateAvailable: false })
+    expect(result.themer).toMatchObject({ kind: 'github', current: OLD, latest: '2.0.0', latestCommit: HEAD, updateAvailable: false })
   })
 
   it('never consults the version of a #semver: range either (#446 shape)', async () => {
@@ -1607,7 +1644,7 @@ describe('checkUpdates — a floating git install follows the repository\'s vers
     const spec = 'git+https://github.com/zouyuxuan122/dsh-our-free-model.git'
     stubGitAndRaw(HEAD, 'not-a-version')
     const result = await checkUpdates('web', true, profileWith(spec, OLD))
-    expect(result.themer).toMatchObject({ updateAvailable: true })
+    expect(result.themer).toMatchObject({ latest: HEAD, updateAvailable: true })
   })
 
   it('never consults the version of a spec that names its own ref (#446)', async () => {
@@ -1643,6 +1680,60 @@ describe('checkUpdates — a floating git install follows the repository\'s vers
     const result = await checkUpdates('web', true, profileWith(spec, OLD, '2.0.0', ', path: /packages/themer'))
     expect(askedFor.endsWith('/packages/themer/package.json'), askedFor).toBe(true)
     expect(result.themer).toMatchObject({ updateAvailable: false })
+  })
+})
+
+describe('checkUpdates — a GitHub update names the repository version, not its commit (#1512)', () => {
+  // The report: a GitHub-only plugin (`github:hjkl950217/dsh-ck-mode`) had
+  // 1.3.0 installed at an old commit while HEAD's package.json said 1.4.0.
+  // The version comparison already recognised the release, but `latest`
+  // stayed the 40-char commit, so the update panel read "1.3.0 → 5e792a45…"
+  // and the button "更新 5e792a4". A commit is not a release number.
+  const HEAD = '5e792a45c05b80960df05c07d73e9fb2f36a8279'
+  const OLD = 'a5694c56f081123c9dea04a71265378920654e95'
+  let home: string
+
+  function profileWith(): string {
+    const dir = join(mkdtempSync(join(tmpdir(), 'dshm-1512-')), 'profiles', 'web')
+    mkdirSync(join(dir, 'node_modules', 'dsh-ck-mode'), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'dsh-ck-mode': 'github:hjkl950217/dsh-ck-mode' } }))
+    writeFileSync(join(dir, 'node_modules', 'dsh-ck-mode', 'package.json'), JSON.stringify({ name: 'dsh-ck-mode', version: '1.3.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(dir, 'pnpm-lock.yaml'),
+      `lockfileVersion: 9\n  resolution: {tarball: https://codeload.github.com/hjkl950217/dsh-ck-mode/tar.gz/${OLD}}\n`)
+    return dir
+  }
+
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'dshm-1512home-')) })
+  afterEach(() => { vi.unstubAllGlobals(); rmSync(home, { recursive: true, force: true }) })
+
+  it('reports the remote package.json version as latest, with no npm registry lookup', async () => {
+    let npmHits = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const href = String(url)
+      if (href.includes('raw.githubusercontent.com')) {
+        return { ok: true, status: 200, json: async () => ({ version: '1.4.0' }) }
+      }
+      if (href.includes('registry.npmjs.org')) {
+        npmHits += 1
+        return { ok: false, status: 404, json: async () => ({}) }
+      }
+      return {
+        ok: true, status: 200,
+        headers: { get: () => 'application/x-git-upload-pack-advertisement' },
+        json: async () => ({}),
+        text: async () => `001e# service=git-upload-pack\n00000155${HEAD} HEAD\0multi_ack symref=HEAD:refs/heads/main\n`,
+      }
+    }))
+    const result = await checkUpdates('web', true, profileWith())
+    expect(result['dsh-ck-mode']).toMatchObject({
+      kind: 'github', version: '1.3.0', current: OLD, latest: '1.4.0', latestCommit: HEAD, updateAvailable: true,
+    })
+    expect(result['dsh-ck-mode']?.unreleasedCommit).toBeUndefined()
+    expect(npmHits, 'a GitHub-only plugin must not be looked up in npm').toBe(0)
+    // The two client surfaces that showed the SHA both read this value.
+    const offered = offeredUpdateVersion(result['dsh-ck-mode']!)
+    expect(offered).toBe('1.4.0')
+    expect(displayLatest(offered!)).toBe('v1.4.0')
   })
 })
 

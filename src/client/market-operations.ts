@@ -26,14 +26,14 @@ type MarketOperationsIn = { props: MarketSectionProps }
     'blockOpGen' | 'blockedNames' | 'bootId' | 'bootIdRef' | 'brokenPlugins' | 'data' |
     'dismissBrokenGen' | 'favoriteOpGen' | 'favoriteUrls' | 'hotNames' | 'installed' |
     'installedReadGen' | 'lang' | 'mounted' | 'nextRecordId' | 'notesRequest' | 'pendingUpdate' |
-    'profileBlockRef' | 'recovery' | 'recoveryBusy' | 'recoveryKeep' | 'refreshInstalled' |
+    'profileBlockRef' | 'recoveringUpdateIds' | 'recovery' | 'recoveryBusy' | 'recoveryKeep' | 'refreshInstalled' |
     'refreshNames' | 'repoHints' | 'repoIdentities' | 'restartHoldRef' | 'restarting' |
     'setActivationWarnings' | 'setActivations' | 'setAgentsConfirm' | 'setBlockError' |
     'setBlockNotice' | 'setBlockedNames' | 'setBrokenPlugins' | 'setBuildsSkipped' |
     'setClearingStale' | 'setCompatibilityNotice' | 'setDismissBrokenError' | 'setDismissingBroken' |
     'setFavoriteError' | 'setFavoriteUrls' | 'setHostIncompatible' | 'setHotNames' |
     'setInstallError' | 'setMigrationConfirm' | 'setNotes' | 'setNotesFor' | 'setNotesState' |
-    'setNotingName' | 'setOperationsOpen' | 'setRecords' | 'setRecovery' | 'setRecoveryBusy' |
+    'setNotingName' | 'setOperationsOpen' | 'setRecords' | 'setRecoveringUpdateCount' | 'setRecovery' | 'setRecoveryBusy' |
     'setRecoveryKeep' | 'setRecoveryOpen' | 'setRefreshNames' | 'setRemoveConfirm' |
     'setRemovedCount' | 'setRemovingName' | 'setRestartHold' | 'setRestartNames' | 'setRestarting' |
     'setRestoreBlocked' | 'setRestoreConfirm' | 'setStaleUpdate' | 'setUpdateExemptError' |
@@ -51,13 +51,13 @@ export function useMarketOperations(c: MarketOperationsIn) {
     blockOpGen, blockedNameSet, blockedNames, bootId, bootIdRef, brokenPlugins, data,
     dismissBrokenGen, doReplace, favoriteOpGen, favoriteStale, favoriteUrlSet, favoriteUrls,
     hotNames, installed, installedReadGen, lang, mounted, nextRecordId, notesRequest, pendingUpdate,
-    profileBlockRef, recovery, recoveryBusy, recoveryKeep, refreshInstalled, refreshNames,
+    profileBlockRef, recoveringUpdateIds, recovery, recoveryBusy, recoveryKeep, refreshInstalled, refreshNames,
     refreshRepairStatus, rememberDrainMarker, repoHints, repoIdentities, restartHoldRef, restarting,
     setActivationWarnings, setActivations, setAgentsConfirm, setBlockError, setBlockNotice,
     setBlockedNames, setBrokenPlugins, setBuildsSkipped, setClearingStale, setCompatibilityNotice,
     setDismissBrokenError, setDismissingBroken, setFavoriteError, setFavoriteUrls,
     setHostIncompatible, setHotNames, setInstallError, setMigrationConfirm, setNotes, setNotesFor,
-    setNotesState, setNotingName, setOperationsOpen, setRecords, setRecovery, setRecoveryBusy,
+    setNotesState, setNotingName, setOperationsOpen, setRecords, setRecoveringUpdateCount, setRecovery, setRecoveryBusy,
     setRecoveryKeep, setRecoveryOpen, setRefreshNames, setRemoveConfirm, setRemovedCount,
     setRemovingName, setRestartHold, setRestartNames, setRestarting, setRestoreBlocked,
     setRestoreConfirm, setStaleUpdate, setUpdateExemptError, setUpdateExemptNames,
@@ -231,7 +231,7 @@ export function useMarketOperations(c: MarketOperationsIn) {
       .catch(() => {})
   }, [])
 
-  const doUpdate = useCallback((name: string, force = false, restore = false, compatVersion?: string, confirmAgentsRunning = false, eligibleVersion?: string, preferReject = false, selectedCompatibleVersion?: string | null) => {
+  const doUpdate = useCallback((name: string, force = false, restore = false, compatVersion?: string, confirmAgentsRunning = false, eligibleVersion?: string, preferReject = false, selectedCompatibleVersion?: string | null): Promise<{ missingPlugins: string[]; settling?: Promise<void> } | void> => {
     const status = updates[name]
     const automatic = compatVersion === undefined && !force && !restore
     // Automatic offers use a distinct stored target from the manual dialog
@@ -361,11 +361,11 @@ export function useMarketOperations(c: MarketOperationsIn) {
         }
         // The preflight already names the missing plugin and explains how to
         // repair it. Keep that message intact for both the banner and Tasks.
-        if (body.failureCode === 'MISSING_OTHER_BUNDLE' && typeof body.error === 'string') {
-          const reason = body.error
+        if (body.failureCode === 'MISSING_OTHER_BUNDLE') {
+          const reason = failureText(body, { fallback: t('updateFail') })
           setRecords(list => patchRecord(list, updateRecordId, { state: 'failed', reason }))
           setInstallError(reason)
-          return
+          return { missingPlugins: Array.isArray(body.orphanBundles) ? body.orphanBundles.map(String) : [] }
         }
         if (status === 409 && body.staleTarget === true) {
           setRecords(list => patchRecord(list, updateRecordId, { state: 'failed', reason: String(body.error ?? 'Update target changed') }))
@@ -432,12 +432,11 @@ export function useMarketOperations(c: MarketOperationsIn) {
           }
           refreshInstalled()
         } else {
-          if (body.unsupported === true) {
+          if (body.unsupported === true && !preferReject) {
             // The Host lost the drain capability after the status sample;
             // retry once on the ordinary reject path (FR-9).
             setRecords(list => drop(list, updateRecordId))
-            void doUpdate(name, force, restore, compatVersion, confirmAgentsRunning, eligibleVersion, true, compatibleVersion ?? null)
-            return
+            return doUpdate(name, force, restore, compatVersion, confirmAgentsRunning, eligibleVersion, true, compatibleVersion ?? null)
           }
           // A wait is a failure with its own answer below, not a lock to queue behind.
           if (status === 409 && releaseBlocked === null) {
@@ -540,7 +539,18 @@ export function useMarketOperations(c: MarketOperationsIn) {
       .catch(() => {
         // The host may still be writing. Keep the row until the status poll
         // confirms idle, and leave this attempt alone if the page was closed.
-        if (pendingUpdate.current === attempt) pendingUpdate.current = { ...attempt, recovering: true }
+        if (!mounted.current) return
+        recoveringUpdateIds.current.add(updateRecordId)
+        setRecoveringUpdateCount(recoveringUpdateIds.current.size)
+        if (pendingUpdate.current !== attempt) return
+        // An "Update all" batch must not start its next item on top of this
+        // slot while the host may still be writing (#1532). Hand the batch a
+        // promise the poll resolves once it retires the row: the update is not
+        // re-sent, and idle alone is never read as success.
+        let settled!: () => void
+        const settling = new Promise<void>(resolve => { settled = resolve })
+        pendingUpdate.current = { ...attempt, recovering: true, onSettled: settled }
+        return { missingPlugins: [], settling }
       })
       .finally(() => {
         // A linked source switch can start its own recovery as the update ends.
@@ -649,11 +659,14 @@ export function useMarketOperations(c: MarketOperationsIn) {
       exists while a user is actually looking at one plugin's notes, and
       closing the dialog abandons the render — the server side caches the
       payload, so reopening is cheap. */
-  const openNotes = useCallback((name: string, current: string | null, latest: string | null, target: string | null, repoUrl: string | null) => {
+  const openNotes = useCallback((name: string, current: string | null, latest: string | null, target: string | null, repoUrl: string | null, displayTarget: string | null = null) => {
     notesRequest.current?.abort()
     const request = new AbortController()
     notesRequest.current = request
-    setNotesFor({ name, current, latest, target, repoUrl })
+    // `target` bounds the changelog request (a version, or the remote commit
+    // behind a GitHub version target — #1512); `displayTarget` is the version
+    // the dialog shows at the right of the range when those differ.
+    setNotesFor({ name, current, latest, target, displayTarget, repoUrl })
     setUpdateNotes(null)
     setNotesState('loading')
     // The Update button may install an older, mature version than the repo's

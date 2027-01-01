@@ -53,7 +53,9 @@ export declare function nerfDart(url: string): string | null;
  * Parse one `.npmrc`. Lines are `key=value`; `;` and `#` start a comment line.
  * `${NAME}` is expanded from `env` in keys and values, as npm does; a line that needs a variable
  * that is not set is dropped (and the name reported) rather than becoming an
- * empty, wrong credential.
+ * empty, wrong credential. pnpm's other forms do not need the variable:
+ * `${NAME-text}` falls back to `text` when it is unset, `${NAME:-text}` when it
+ * is unset or empty, and `${NAME?}` to nothing.
  */
 export declare function parseNpmrc(text: string, env?: NodeJS.ProcessEnv): NpmrcConfig;
 /** The per-key union, `over` winning. */

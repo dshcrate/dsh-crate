@@ -50,6 +50,13 @@ export interface ActivationResult {
     loadedByProfile?: true;
     /** The package explicitly declares itself a library, without a plugin surface. */
     library?: true;
+    /**
+     * A non-plugin package another tool owns (#1526): set for the optional
+     * dsh-free-search extensions, which dsh-free-search discovers by scanning
+     * node_modules. Always paired with `library` so the UI keeps its no-toggle
+     * treatment and only changes the label.
+     */
+    extensionOf?: 'dsh-free-search';
 }
 /**
  * Whether every bundle patch the package declares parses to an empty list.
@@ -67,6 +74,21 @@ interface PkgDsh {
 }
 /** Manifest-only library declaration; observed loader activity can override its status. */
 export declare function isDeclaredLibraryDsh(dsh: PkgDsh | null | undefined): boolean;
+/**
+ * Whether a manifest's `dsh` block marks an optional dsh-free-search extension
+ * rather than a DSH/Cordis plugin (#1526).
+ *
+ * dsh-free-search discovers these packages by scanning the profile's
+ * node_modules for `dsh.freeSearch` / `dsh.freeResearch` and imports the
+ * declared entry itself. They never enter `dsh.profile.bundles` or the Cordis
+ * loader, so judging them by plugin rules calls a working extension "installed,
+ * not active".
+ *
+ * A real plugin surface still wins: a package that also declares `dsh.bundle`
+ * or `dsh.client` keeps its ordinary verdict. Metadata-only dsh fields
+ * (`engines`, `compatibility`, ...) do not make a plugin surface.
+ */
+export declare function isFreeSearchExtensionDsh(dsh: unknown): boolean;
 /**
  * What the running host is, for the #757 boot-gate prediction.
  *

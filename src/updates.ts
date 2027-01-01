@@ -37,7 +37,18 @@ export interface UpdateStatus {
   kind: 'github' | 'npm' | 'linked' | 'generation'
   version: string | null
   current: string | null
+  /**
+   * The offered release. For a GitHub install whose repository `package.json`
+   * is readable and comparable this is that version (#1512); the commit
+   * stays in `current`, and in `unreleasedCommit` when the version did not move.
+   */
   latest: string | null
+  /**
+   * For a GitHub install whose `latest` is the repository's package.json
+   * version (#1512), the remote commit that version was read from. Update
+   * notes use this commit, not the displayed version, to bound the range.
+   */
+  latestCommit?: string
   /**
    * A NEWER version exists. Forwards only, always — every caller reads it
    * as "there is an upgrade" and labels a button accordingly.
@@ -869,19 +880,19 @@ async function remoteGitVersion(spec: string, region: Region): Promise<string | 
  * ref the user did choose, where "the line moved" is not the same question as
  * "there is something new to install".
  *
- * @returns true/false when both versions are readable and comparable, and
- *   null when the question cannot be answered that way: no installed version,
- *   a spec that names a branch or tag on purpose (that line IS the user's
- *   choice), a non-GitHub host, an unreachable raw file, or a version on
- *   either side that is not semver. On null the caller must compare commits —
- *   never read null as "current", or a private host would stop reporting
- *   updates altogether.
+ * @returns the verdict plus the remote version that produced it when both
+ *   versions are readable and comparable, and null when the question cannot
+ *   be answered that way: no installed version, a spec that names a branch or
+ *   tag on purpose (that line IS the user's choice), a non-GitHub host, an
+ *   unreachable raw file, or a version on either side that is not semver. On
+ *   null the caller must compare commits — never read null as "current", or a
+ *   private host would stop reporting updates altogether.
  */
 async function gitVersionUpdate(
   spec: string,
   installedVersion: string | null,
   region: Region,
-): Promise<boolean | null> {
+): Promise<{ update: boolean; version: string } | null> {
   if (installedVersion === null) return null
   // `#branch`, `#tag`, and `#semver:` installs chose a line of their own: a
   // new commit on it is exactly what those users asked to hear about (#446).
@@ -893,7 +904,7 @@ async function gitVersionUpdate(
   const remoteVersion = await remoteGitVersion(spec, region)
   if (remoteVersion === null) return null
   const compared = compareVersions(remoteVersion, installedVersion)
-  return compared === null ? null : compared > 0
+  return compared === null ? null : { update: compared > 0, version: remoteVersion }
 }
 
 /**
@@ -1013,7 +1024,18 @@ export async function checkUpdates(
    * with `--config.minimum-release-age=0` and CAN install a young release.
    * Hiding those on the CLI would suppress updates that work.
    */
-  options: { holdYoungReleases?: boolean; releaseSources?: ReadonlyMap<string, CatalogReleaseSource>; hostCompatibility?: UpdateHostCompatibility; hostBundledSelf?: { runningVersion: string } } = {},
+  options: {
+    holdYoungReleases?: boolean
+    releaseSources?: ReadonlyMap<string, CatalogReleaseSource>
+    hostCompatibility?: UpdateHostCompatibility
+    hostBundledSelf?: { runningVersion: string }
+    /**
+     * Bundles supplied by the host installation itself (`availability:
+     * 'installation'`, #1539), mapped to the version the host reports. They
+     * outrank stale profile copies and are never offered as updates.
+     */
+    hostProvidedBundles?: ReadonlyMap<string, { version: string | null }>
+  } = {},
 ): Promise<Record<string, UpdateStatus>> {
   const activeProfileDir = profileDir(profile, explicitDir)
   const installed = readInstalled(profile, activeProfileDir)
@@ -1026,7 +1048,10 @@ export async function checkUpdates(
   // answer immediately, and a cache keyed on the profile alone would serve
   // the stable verdict for the rest of the TTL — reading as "the setting did
   // nothing".
-  const cacheKey = `${activeProfileDir}\u0000${options.holdYoungReleases === true ? 'hold' : 'any'}\u0000${selfUpdateAllowed ? 'self' : 'noself'}\u0000${options.hostBundledSelf?.runningVersion ?? ''}\u0000${[...channelFor].map(([n, c]) => `${n}:${c}`).sort().join(',')}\u0000${[...onlineSourceFor].map(([n, s]) => `${n}:${s}`).sort().join(',')}\u0000${[...catalogNpmByRepo].map(([n, s]) => `${n}:${s}`).sort().join(',')}\u0000${options.holdYoungReleases === true ? profilePolicyFingerprint(activeProfileDir) : ''}` + JSON.stringify([...(options.releaseSources ?? [])]) + installedIdentity + JSON.stringify([...lockCommits].sort())
+  const hostProvidedKey = options.hostProvidedBundles === undefined || options.hostProvidedBundles.size === 0
+    ? ''
+    : JSON.stringify([...options.hostProvidedBundles].sort(([a], [b]) => a.localeCompare(b)))
+  const cacheKey = `${activeProfileDir}\u0000${options.holdYoungReleases === true ? 'hold' : 'any'}\u0000${selfUpdateAllowed ? 'self' : 'noself'}\u0000${options.hostBundledSelf?.runningVersion ?? ''}\u0000${hostProvidedKey}\u0000${[...channelFor].map(([n, c]) => `${n}:${c}`).sort().join(',')}\u0000${[...onlineSourceFor].map(([n, s]) => `${n}:${s}`).sort().join(',')}\u0000${[...catalogNpmByRepo].map(([n, s]) => `${n}:${s}`).sort().join(',')}\u0000${options.holdYoungReleases === true ? profilePolicyFingerprint(activeProfileDir) : ''}` + JSON.stringify([...(options.releaseSources ?? [])]) + installedIdentity + JSON.stringify([...lockCommits].sort())
     + JSON.stringify(options.hostCompatibility === undefined ? null : [options.hostCompatibility.version, [...options.hostCompatibility.packages].sort()])
   if (!force && updatesCache?.key === cacheKey && Date.now() < updatesCache.recheckAt) {
     return updatesCache.data
@@ -1037,7 +1062,7 @@ export async function checkUpdates(
   await Promise.all(Object.entries(installed).map(async ([name, spec]) => {
     const version = readInstalledVersion(profile, name, activeProfileDir)
     const normalizedSpec = spec.toLowerCase()
-    if (options.hostBundledSelf !== undefined && name === 'dsh-crate') {
+    if (options.hostBundledSelf !== undefined && (name === 'dshcrate' || name === 'dsh-crate')) {
       // Bundled inside the desktop app (dsh.optionalBundles, #1439): the host
       // loads its installation copy and drops profile copies on next boot.
       // Report the running bundled version and never offer a dead-end update.
@@ -1045,7 +1070,17 @@ export async function checkUpdates(
       result[name] = { kind: 'generation', version: running, current: running, latest: null, updateAvailable: false }
       return
     }
-    if (!selfUpdateAllowed && name === 'dsh-crate') {
+    const hostProvided = options.hostProvidedBundles?.get(name)
+    if (hostProvided !== undefined) {
+      // Supplied by the host installation itself (availability: 'installation',
+      // #1539): the host runs its own copy and refuses removal (not-removable),
+      // even when a stale dependency still sits in the profile's node_modules.
+      // Report the host's running version and never offer a dead-end update.
+      const running = hostProvided.version ?? version
+      result[name] = { kind: 'generation', version: running, current: running, latest: null, updateAvailable: false }
+      return
+    }
+    if (!selfUpdateAllowed && (name === 'dshcrate' || name === 'dsh-crate')) {
       const kind: UpdateStatus['kind'] = normalizedSpec.startsWith('link:')
         ? (isGenerationLink(spec) ? 'generation' : 'linked')
         : normalizedSpec.startsWith('file:')
@@ -1130,7 +1165,7 @@ export async function checkUpdates(
         // Ask about the ref the install actually names. Answering with the
         // default branch for a `#branch` install compares two lines that
         // never converge, so the row reported an update forever (#446).
-        const latest = await resolveHeadCommit(
+        const head = await resolveHeadCommit(
           repo, activeRegion(), process.env, githubRefOfTarget(spec) ?? undefined,
         )
         // A floating install has no release boundary: the commit comparison
@@ -1138,12 +1173,17 @@ export async function checkUpdates(
         // publishing (#824). The repository's own version decides when both
         // sides are readable; commits decide everything else.
         const byVersion = await gitVersionUpdate(spec, version, activeRegion())
+        const moved = current !== null && head !== null && current !== head
         result[name] = {
-          kind: 'github', version, current, latest,
-          updateAvailable: byVersion ?? (current !== null && latest !== null && current !== latest),
-          ...(byVersion === null && (latest === null || current === null) ? { checkFailed: true as const, checkError: 'unavailable' as const } : {}),
-          ...(byVersion === false && current !== null && latest !== null && current !== latest
-            ? { unreleasedCommit: latest } : {}),
+          // The repository's own version is what the user is offered (#1512):
+          // a commit SHA identifies the build but does not tell them which
+          // release they are getting. `current` stays the installed commit and
+          // the commit comparison keeps deciding when no version is readable.
+          kind: 'github', version, current, latest: byVersion?.version ?? head,
+          updateAvailable: byVersion?.update ?? moved,
+          ...(byVersion === null && (head === null || current === null) ? { checkFailed: true as const, checkError: 'unavailable' as const } : {}),
+          ...(byVersion?.update === false && moved ? { unreleasedCommit: head } : {}),
+          ...(byVersion !== null && head !== null ? { latestCommit: head } : {}),
         }
       } else if (isGitHostedSpec(spec)) {
         // Private / self-hosted git (Gitea, GitLab, raw git+https). Never ask
@@ -1161,16 +1201,20 @@ export async function checkUpdates(
           ?? (archiveKey === null ? null : lockCommits.get(archiveKey) ?? null)
         // Ask about the ref the install actually names, exactly as the
         // github branch above does (#446).
-        const latest = await resolveGitRemoteHead(spec, gitRefOfTarget(spec) ?? undefined)
+        const head = await resolveGitRemoteHead(spec, gitRefOfTarget(spec) ?? undefined)
         // Same rule as the github branch above (#824): the repository's own
         // version decides when both sides are readable, commits otherwise.
         const byVersion = await gitVersionUpdate(spec, version, activeRegion())
+        const moved = current !== null && head !== null && current !== head
         result[name] = {
-          kind: 'github', version, current, latest,
-          updateAvailable: byVersion ?? (current !== null && latest !== null && current !== latest),
-          ...(byVersion === null && (latest === null || current === null) ? { checkFailed: true as const, checkError: 'unavailable' as const } : {}),
-          ...(byVersion === false && current !== null && latest !== null && current !== latest
-            ? { unreleasedCommit: latest } : {}),
+          // Same version-only target as the github branch above (#1512).
+          // Other hosts have no raw version read (`byVersion` is null) and
+          // keep the commit, exactly as before.
+          kind: 'github', version, current, latest: byVersion?.version ?? head,
+          updateAvailable: byVersion?.update ?? moved,
+          ...(byVersion === null && (head === null || current === null) ? { checkFailed: true as const, checkError: 'unavailable' as const } : {}),
+          ...(byVersion?.update === false && moved ? { unreleasedCommit: head } : {}),
+          ...(byVersion !== null && head !== null ? { latestCommit: head } : {}),
         }
       } else {
         // A URL install (release archive, self-hosted tarball) has no

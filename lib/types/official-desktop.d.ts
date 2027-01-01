@@ -53,12 +53,16 @@ export interface ManagedUpdateResult {
         stage?: string;
     };
 }
-/** The part of one `listBundles` row the in-place update decision reads. */
+/** The part of one `listBundles` row the in-place update and host-bundle checks read. */
 export interface ManagedBundleRow {
     name: string;
     installed?: boolean;
+    /** Where the host actually reads this bundle from (`installation` = shipped inside the app, #1539). */
+    availability?: 'installation' | 'profile' | 'missing';
     version?: string;
     source?: string;
+    optional?: boolean;
+    removable?: boolean;
     /** How `updateBundle` can replace it; absent when it cannot. */
     update?: 'registry' | 'git';
     /**

@@ -59,3 +59,6 @@ export declare function trialValidate(profileDir: string, newCommunityOrder: str
     dshInstallDir?: string | null;
     homeDir?: string;
 }): TrialResult;
+/** Preset membership has already been checked against installed packages and
+ * the two disable lists. Replay the exact proposed stack and user patch. */
+export declare function trialValidatePreset(profileDir: string, candidate: string[], userPatch: string | null, dshInstallDir?: string | null): TrialResult;

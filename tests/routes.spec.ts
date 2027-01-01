@@ -28,12 +28,29 @@ import * as orderApi from '../src/order.ts'
 import * as registryApi from '../src/registry.ts'
 import * as catalogsApi from '../src/catalogs.ts'
 import * as policyApi from '../src/policy.ts'
+import * as regionProbe from '../src/region-probe.ts'
 import { gzipSync } from 'node:zlib'
 // @ts-expect-error -- plain .mjs script, no types
 import { makeTar } from '../scripts/offline-pack.mjs'
 import * as netApi from '../src/net.ts'
 import { DiscoveryManifestIndex } from '../src/discovery-compatibility.ts'
 import type { PluginCommandRuntime } from '../src/dsh-cli.ts'
+
+// A Windows lock can clear between a failed read and the next write.
+const stateReadFailure = vi.hoisted(() => ({ file: '', code: '' }))
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    readFileSync(...args: Parameters<typeof fs.readFileSync>) {
+      if (args[0] === stateReadFailure.file) {
+        stateReadFailure.file = ''
+        throw Object.assign(new Error('file in use'), { code: stateReadFailure.code })
+      }
+      return fs.readFileSync(...args)
+    },
+  }
+})
 
 type RouteHandler = (request: IncomingMessage, response: ServerResponse) => void | Promise<void>
 
@@ -581,6 +598,32 @@ describe('body validation — 400 contracts', () => {
     const badAction = await hit(routes, '/dsh-crate/presets', post('/dsh-crate/presets', { action: 'explode' }))
     expect(badAction.status).toBe(400)
     expect(String(jsonBody(badAction).error)).toMatch(/save \| preview \| apply \| delete/)
+  })
+
+  it('restores a switched-off installed skin through the preset HTTP routes (#1507)', async () => {
+    const skin = '@smalltailqwq/dsh-client-ui-skin-maid-atelier'
+    const path = '/dsh-crate/presets'
+    writeProfile(['alpha', skin])
+    writeBundle('alpha')
+    writeBundle(skin, { entries: [{ id: 'skin-entry', name: skin }] })
+    const call = (body: unknown) => hit(routes, path, post(path, body))
+    expect((await call({ action: 'save', name: 'on', bundleOrder: ['alpha', skin], disabled: [] })).status).toBe(200)
+    const manifestPath = join(dir, 'package.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    manifest.dsh.profile.bundles = ['alpha']
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    const market = readMarketState(dir)
+    market.disabled.add(skin)
+    writeMarketState(dir, market)
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- id: skin-entry\n  disabled: true\n')
+    expect((await call({ action: 'save', name: 'off', bundleOrder: ['alpha'], disabled: [skin] })).status).toBe(200)
+    expect(jsonBody(await call({ action: 'preview', name: 'on' }))).toMatchObject({ ok: true, changes: { enabled: [skin] } })
+    expect((await call({ action: 'apply', name: 'on' })).status).toBe(200)
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).dsh.profile.bundles).toEqual(['alpha', skin])
+    expect(readMarketState(dir).disabled.has(skin)).toBe(false)
+    expect((await call({ action: 'apply', name: 'off' })).status).toBe(200)
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).dsh.profile.bundles).toEqual(['alpha'])
+    expect(readMarketState(dir).disabled.has(skin)).toBe(true)
   })
 
   it('previewing a preset that does not exist is 422, not a 500', async () => {
@@ -1613,6 +1656,102 @@ describe('POST /dsh-crate/restore-snapshot & /dsh-crate/delete-snapshot', () => 
     const res = await hit(routes, '/dsh-crate/delete-snapshot', post('/dsh-crate/delete-snapshot', { snapshot: 'snapshot-does-not-exist' }))
     expect(res.status).toBe(400)
     expect(String(jsonBody(res).error)).toMatch(/snapshot not found/)
+  })
+})
+
+describe('unreadable market state', () => {
+  const file = () => join(dir, '.dsh-crate', 'state.json')
+  const saved = {
+    disabled: ['beta'], groups: { work: ['beta'] }, groupOrder: ['work'],
+    notes: { beta: 'keep' }, favorites: ['https://github.com/example/beta'],
+    blocked: ['beta'], updateExempt: ['beta'], buildEnv: { CC: 'fixture-cc' },
+  }
+  beforeEach(() => {
+    writeProfile(['alpha', 'beta'])
+    mkdirSync(join(dir, '.dsh-crate'), { recursive: true })
+    writeFileSync(file(), JSON.stringify(saved))
+  })
+  const failRead = (code = 'EBUSY') => Object.assign(stateReadFailure, { file: file(), code })
+  const setChannel = () => hit(routes, '/dsh-crate/channel', post('/dsh-crate/channel', { channel: 'beta' }))
+
+  it('does not publish or persist an empty Installed list after a failed refresh', async () => {
+    routes = mount().routes
+    failRead()
+    const path = '/dsh-crate/installed'
+    const listing = await hit(routes, path, { method: 'GET', url: path })
+    expect((await setChannel()).status).toBe(200)
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toMatchObject({ ...saved, channel: 'beta' })
+    expect(listing.status).toBe(500)
+    expect(jsonBody(listing).error).toContain('state.json')
+  })
+
+  it('does not let a failed boot read erase choices on a later settings change', async () => {
+    failRead()
+    routes = mount().routes
+    expect((await setChannel()).status).toBe(200)
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toMatchObject({ ...saved, channel: 'beta' })
+  })
+
+  it('does not probe and save a replacement region when the saved choice could not be read', async () => {
+    const probe = vi.spyOn(regionProbe, 'resolveRegion').mockResolvedValue({ region: 'china', probed: true })
+    const before = JSON.stringify({ ...saved, region: 'global' })
+    try {
+      writeFileSync(file(), before)
+      failRead()
+      mount(undefined, { region: undefined })
+      await tick()
+      expect(readFileSync(file(), 'utf8')).toBe(before)
+      expect(probe).not.toHaveBeenCalled()
+    } finally { probe.mockRestore() }
+  })
+
+  it.each(['EBUSY', 'ENOENT'])('refuses a note edit on %s when state.json exists, then accepts a retry', async code => {
+    const note = () => hit(routes, '/dsh-crate/note', post('/dsh-crate/note', { name: 'alpha', text: 'new' }))
+    failRead(code)
+    const refused = await note()
+    expect(readFileSync(file(), 'utf8')).toBe(JSON.stringify(saved))
+    expect(refused.status).toBe(500)
+    expect(jsonBody(refused).error).toContain('state.json')
+    expect((await note()).status).toBe(200)
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toMatchObject({ ...saved, notes: { beta: 'keep', alpha: 'new' } })
+  })
+
+  it('refuses a partial write when the merge read fails', () => {
+    failRead()
+    expect(() => writeMarketState(dir, { disabled: new Set(), groups: {}, groupOrder: [] })).toThrow('state.json')
+    expect(readFileSync(file(), 'utf8')).toBe(JSON.stringify(saved))
+  })
+
+  it.each([
+    ['/dsh-crate/groups', { action: 'create', name: 'new' }],
+    ['/dsh-crate/favorite', { url: 'https://github.com/example/alpha', favorited: true }],
+  ] as const)('refuses %s before a failed read can become an empty update', async (path, body) => {
+    failRead()
+    const result = await hit(routes, path, post(path, body))
+    expect(readFileSync(file(), 'utf8')).toBe(JSON.stringify(saved))
+    expect(result.status).toBe(500)
+  })
+
+  it('does not carry a refused channel change into the next settings save', async () => {
+    routes = mount().routes
+    failRead()
+    expect((await setChannel()).status).toBe(500)
+    const path = '/dsh-crate/sidebar-entry'
+    expect((await hit(routes, path, post(path, { enabled: false }))).status).toBe(200)
+    expect(readMarketState(dir).channel).toBeUndefined()
+  })
+
+  it('preserves the saved build environment on a group retry but still allows an explicit clear', async () => {
+    const path = '/dsh-crate/groups'
+    const create = () => hit(routes, path, post(path, { action: 'create', name: 'new' }))
+    failRead()
+    expect((await create()).status).toBe(500)
+    expect((await create()).status).toBe(200)
+    expect((await setChannel()).status).toBe(200)
+    expect(readMarketState(dir).buildEnv).toEqual(saved.buildEnv)
+    const clear = '/dsh-crate/build-env'
+    expect((await hit(routes, clear, post(clear, { buildEnv: {} }))).status).toBe(200)
+    expect(readMarketState(dir).buildEnv).toBeUndefined()
   })
 })
 

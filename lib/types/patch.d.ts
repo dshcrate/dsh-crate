@@ -230,6 +230,21 @@ export declare function disableRow(patchPath: string, rowId: string, options?: {
     ok: boolean;
     reason: string | null;
 }>;
+/**
+ * Plan only package-wide switches for a preset without writing the user patch.
+ * The bundle membership change is derived from the saved and current disable
+ * lists by presets.ts. Preserve component choices and unrelated configuration.
+ */
+export declare function planPresetSwitchPatch(text: string, packageName: string, rows: ReadonlyMap<string, string>, enabled: boolean): {
+    ok: true;
+    text: string;
+} | {
+    ok: false;
+    reason: string;
+};
+/** Publish the exact offline plan, using the regular switch's checked,
+ * permission-preserving atomic writer. */
+export declare function publishPresetSwitchPatch(path: string, before: string | null, after: string): PatchWrite;
 /** Enable one row: remove its `disabled: true` blocks; force-enable with
  * `disabled: false` when a lower layer (bundle/home patch) holds it down, or
  * when a longer entry of the row still says `disabled: true` (#1099): that

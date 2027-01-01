@@ -392,7 +392,8 @@ export declare function buildEnvFromUnknown(value: unknown): Record<string, stri
 /** A note is a label, not a document: one line, bounded so state.json cannot
  * grow without limit from a paste. */
 export declare const MAX_NOTE = 200;
-export declare function readMarketState(profileDir: string): MarketState;
+/** Boot can continue with defaults, but a writer must never persist that fallback. */
+export declare function readMarketState(profileDir: string, onUnavailable?: 'throw' | (() => void)): MarketState;
 /**
  * Persist the whole market state.
  *

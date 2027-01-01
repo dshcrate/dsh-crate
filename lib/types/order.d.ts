@@ -67,7 +67,7 @@ export declare function readBundleStack(profileDir: string, dshInstallDir?: stri
  * (`dsh.bundle.order.{before,after}` — a list of bundle package names).
  * Unresolvable packages and missing declarations contribute nothing.
  */
-export declare function readBundleRules(profileDir: string, dshInstallDir?: string | null): BundleRule[];
+export declare function readBundleRules(profileDir: string, dshInstallDir?: string | null, candidateBundles?: readonly string[]): BundleRule[];
 /**
  * Check a bundle order against the declared before/after rules. Rules naming
  * bundles outside `order` are ignored (a rule for a not-yet-installed bundle

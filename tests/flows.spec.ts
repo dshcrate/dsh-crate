@@ -876,6 +876,7 @@ import { resetPolicyCache } from '../src/policy.ts'
 import { invalidateUpdates } from '../src/updates.ts'
 import { setRequestGateSource, setTrustedHostsSource } from '../src/http.ts'
 import * as hotModule from '../src/hot.ts'
+import * as releaseUpdatesApi from '../src/release-updates.ts'
 import type { AgentsServiceLike } from '../src/agents.ts'
 import { FakeAgent, agentsService } from './drain-agent.ts'
 
@@ -1245,8 +1246,8 @@ describe('installed row host requirements (#1406)', () => {
     const listed = await bed.dispatch('GET', '/dsh-crate/installed')
     expect(listed.status).toBe(200)
     expect(listed.json.installedCompatibility).toMatchObject({
-      'cost-meter': { status: 'compatible', basis: 'manifest', requirement: '>=0.1.0-rc.1' },
-      'stale-meter': { status: 'incompatible', basis: 'manifest', requirement: '>=0.1.0-rc.20' },
+      'cost-meter': { version: '1.9.114', status: 'compatible', basis: 'manifest', requirement: '>=0.1.0-rc.1' },
+      'stale-meter': { version: '1.9.112', status: 'incompatible', basis: 'manifest', requirement: '>=0.1.0-rc.20' },
     })
     // Nothing on disk means no version to describe: that row keeps asking the
     // discovery scan instead of being told about a copy it does not have.
@@ -1543,6 +1544,99 @@ describe('host-provided profile and package-operation seams', () => {
     }
   })
 
+  it('uses host listBundles version for installation-provided bundles and refuses dead-end updates (#1539)', async () => {
+    bed.dispose()
+    const desktopDir = join(home, 'desktop-1539-profile')
+    const bundledPkg = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+    const normalPkg = '@deepseek-ai/dsh-tencent-meeting'
+    mkdirSync(join(desktopDir, 'node_modules', ...bundledPkg.split('/')), { recursive: true })
+    mkdirSync(join(desktopDir, 'node_modules', ...normalPkg.split('/')), { recursive: true })
+    writeFileSync(join(desktopDir, 'package.json'), JSON.stringify({
+      dependencies: {
+        [bundledPkg]: '0.2.2-rc.3',
+        [normalPkg]: '0.4.0-rc.1',
+      },
+      dsh: { profile: { bundles: [bundledPkg, normalPkg] } },
+    }))
+    writeFileSync(join(desktopDir, 'node_modules', ...bundledPkg.split('/'), 'package.json'), JSON.stringify({
+      name: bundledPkg,
+      version: '0.2.2-rc.3',
+      engines: { dsh: '0.2.2-rc.3' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    writeFileSync(join(desktopDir, 'node_modules', ...normalPkg.split('/'), 'package.json'), JSON.stringify({
+      name: normalPkg,
+      version: '0.4.0-rc.1',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    fake.npm[bundledPkg] = {
+      latest: '0.4.0-rc.2',
+      versions: {
+        '0.4.0-rc.2': { manifest: { name: bundledPkg, version: '0.4.0-rc.2', dsh: { bundle: {} } } },
+      },
+    }
+    fake.npm[normalPkg] = {
+      latest: '0.4.0-rc.2',
+      versions: {
+        '0.4.0-rc.2': { manifest: { name: normalPkg, version: '0.4.0-rc.2', dsh: { bundle: {} } } },
+      },
+    }
+    const runPlugin = vi.fn(async () => ({ exitCode: 1, timedOut: false, stdout: '', stderr: 'not-removable', cancelled: false }))
+    bed = createTestbed({ profile: 'desktop', profileDirectory: desktopDir, allowRestart: false }, {
+      acceptsMarketPnpmFlags: false,
+      probePnpm: async () => true,
+      provisionPnpm: async () => ({ ok: true }),
+      cancelActive: () => false,
+      runPlugin,
+      listHostBundles: async () => [
+        { name: bundledPkg, availability: 'installation', version: '0.4.0-rc.2', removable: false },
+        { name: normalPkg, availability: 'profile', version: '0.4.0-rc.1', removable: true, update: 'registry' },
+      ],
+    })
+
+    const updates = await bed.dispatch('GET', '/dsh-crate/updates?force=1')
+    expect(updates.status).toBe(200)
+    const map = updates.json.updates as Record<string, Record<string, unknown>>
+    expect(map[bundledPkg]).toMatchObject({
+      kind: 'generation',
+      version: '0.4.0-rc.2',
+      current: '0.4.0-rc.2',
+      latest: null,
+      updateAvailable: false,
+    })
+    expect(map[normalPkg]).toMatchObject({
+      kind: 'npm',
+      version: '0.4.0-rc.1',
+      latest: '0.4.0-rc.2',
+      updateAvailable: true,
+    })
+
+    const v1Summary = await bed.dispatch('GET', '/dsh-crate/api/v1/updates/summary')
+    expect(v1Summary.status).toBe(200)
+    expect(v1Summary.json.updatable).toBe(1)
+    expect((v1Summary.json.packages as Array<{ name: string }>).map(p => p.name)).toEqual([normalPkg])
+
+    const v1Single = await bed.dispatch('GET', `/dsh-crate/api/v1/updates?name=${encodeURIComponent(bundledPkg)}`)
+    expect(v1Single.status).toBe(200)
+    expect(v1Single.json.package).toMatchObject({
+      name: bundledPkg,
+      source: 'generation',
+      installedVersion: '0.4.0-rc.2',
+      latestVersion: null,
+      updateAvailable: false,
+    })
+
+    const installed = await bed.dispatch('GET', '/dsh-crate/installed')
+    expect(installed.status).toBe(200)
+    expect((installed.json.installedCompatibility as Record<string, unknown>)[bundledPkg]).toBeUndefined()
+
+    const refused = await bed.dispatch('POST', '/dsh-crate/update', { name: bundledPkg })
+    expect(refused.status).toBe(400)
+    expect(String(refused.json.error)).toContain('0.4.0-rc.2')
+    expect(String(refused.json.error)).toContain('bundled with the desktop app')
+    expect(runPlugin).not.toHaveBeenCalled()
+  })
+
   it('writes build approvals and git keys only in the host-authoritative Desktop profile', async () => {
     bed.dispose()
     const explicitDir = join(home, 'desktop-owned-profile')
@@ -1796,6 +1890,66 @@ describe('backup and restore (#55)', () => {
     // install fails once (store probe), add of the missing dep fails (store
     // probe again), then dsh-loop adds cleanly.
     expect(fake.calls.slice(-5).map(call => call[0])).toEqual(['install', 'store', 'add', 'store', 'add'])
+  })
+
+  it('keeps plugins installed after the backup out of the per-plugin retry', async () => {
+    const dir = profileDir('web')
+    const manifestPath = join(dir, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({
+      dependencies: { 'dsh-loop': '^1.0.0', missing: '^1.0.0' },
+      dsh: { profile: { bundles: ['dsh-loop', 'missing'] } },
+    }))
+    const exported = await bed.dispatch('GET', '/dsh-crate/backup')
+
+    // The target has since gained two plugins and a non-bundle dependency.
+    // None are available from the registry. The backed-up plugin still needs
+    // installing even though its spec is unchanged in the target manifest.
+    const local = { newer: 'link:../my checkout', helper: '1.0.0', private: '2.0.0' }
+    writeFileSync(manifestPath, JSON.stringify({
+      dependencies: { ...local, 'dsh-loop': '^1.0.0' },
+      dsh: { profile: { bundles: ['private', 'newer', 'dsh-loop'] } },
+    }))
+    fake.npm['dsh-loop'] = { latest: '1.0.0', versions: { '1.0.0': { manifest: { dsh: {}, main: 'lib/index.js' }, artifacts: ['lib/index.js'] } } }
+    fake.failInstallOnce = true
+    fake.captureBundlesOnNextAdd = true
+
+    const restored = await bed.dispatch('POST', '/dsh-crate/restore', { backup: exported.json })
+
+    expect(restored.status).toBe(200)
+    expect(fake.bundlesBeforeFallbackAdd).toEqual(['private', 'newer'])
+    expect(fake.calls.filter(call => call[0] === 'add').map(call => call[1])).toEqual(['dsh-loop@^1.0.0', 'missing@^1.0.0'])
+    expect(restored.json.errors).toEqual([expect.objectContaining({ name: 'missing' })])
+    const final = readManifestAt(dir)
+    expect(final.dependencies).toEqual({ ...local, 'dsh-loop': '^1.0.0' })
+    expect(final.dsh?.profile?.bundles).toEqual(['private', 'newer', 'dsh-loop'])
+  })
+
+  it.each([
+    { reason: 'failed install', marketFlags: true, failure: { exitCode: 1 }, status: 400 },
+    { reason: 'unsupported Desktop install', marketFlags: false, failure: { exitCode: 127, wroteNothing: true }, status: 200 },
+    { reason: 'disposed Desktop runtime', marketFlags: false, failure: { exitCode: 127, wroteNothing: true, runtimeDisposed: true }, status: 400 },
+  ])('handles a config-only restore with no plugins to retry ($reason)', async ({ marketFlags, failure, status }) => {
+    const dir = profileDir('web')
+    const settings = join(dir, 'config.toml')
+    writeFileSync(settings, 'value = 1')
+    const exported = await bed.dispatch('GET', '/dsh-crate/backup')
+    writeFileSync(settings, 'value = 2')
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { local: 'file:../after-backup' } }))
+
+    bed.dispose()
+    bed = createTestbed({}, {
+      acceptsMarketPnpmFlags: marketFlags,
+      probePnpm: async () => true,
+      provisionPnpm: async () => ({ ok: true }),
+      cancelActive: () => false,
+      runPlugin: async () => ({ stdout: '', stderr: 'internal detail', timedOut: false, cancelled: false, ...failure }),
+    })
+    const restored = await bed.dispatch('POST', '/dsh-crate/restore', { backup: exported.json })
+
+    expect(restored.status).toBe(status)
+    expect(readFileSync(settings, 'utf8')).toBe(status === 200 ? 'value = 1' : 'value = 2')
+    expect(installedSpec('local')).toBe('file:../after-backup')
+    expect(JSON.stringify(restored.json)).not.toContain('internal detail')
   })
 
   /** The market is the package RUNNING the restore. Reinstalling it from the
@@ -2427,6 +2581,42 @@ describe('install flow', () => {
 
     expect(listed.json.activation['stray-package']).toMatchObject({ state: 'inert', bundle: false })
     expect(listed.json.activation['stray-package'].dependencyOf).toBeUndefined()
+  })
+
+  it('recognizes dsh-free-search extensions as loaded by that tool, not inactive plugins (#1526)', async () => {
+    const extensions = [
+      ['dsh-free-search-engine-kimi', { freeSearch: './lib/kimi.js' }],
+      ['dsh-free-search-research-deepresearch', { freeResearch: './lib/provider.js' }],
+    ] as const
+    for (const [name, dsh] of extensions) {
+      const dir = join(fake.profileDir, 'node_modules', name)
+      mkdirSync(join(dir, 'lib'), { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({
+        name, version: '0.1.0', main: './lib/entry.js', dsh,
+      }))
+      writeFileSync(join(dir, 'lib', 'entry.js'), 'export {}\n')
+      writeFileSync(join(dir, 'lib', 'kimi.js'), 'export {}\n')
+      writeFileSync(join(dir, 'lib', 'provider.js'), 'export {}\n')
+    }
+    const manifestPath = join(fake.profileDir, 'package.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    manifest.dependencies = {
+      ...(manifest.dependencies ?? {}),
+      ...Object.fromEntries(extensions.map(([name]) => [name, '0.1.0'])),
+    }
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+
+    const listed = await bed.dispatch('GET', '/dsh-crate/installed')
+
+    expect(listed.status).toBe(200)
+    for (const [name] of extensions) {
+      expect(listed.json.activation[name]).toMatchObject({
+        state: 'inert', library: true, extensionOf: 'dsh-free-search', bundle: false,
+      })
+      expect(listed.json.activation[name].dependencyOf).toBeUndefined()
+      const toggled = await bed.dispatch('POST', '/dsh-crate/toggle', { name, enabled: false })
+      expect(toggled.status).toBe(400)
+    }
   })
 
   it('asks the host to activate instead of creating a second loader entry (#551)', async () => {
@@ -14390,6 +14580,27 @@ describe('catalog-owned floating release archives', () => {
   })
   afterEach(() => { registryModule.loadRegistry.mockImplementation(() => Promise.resolve(REGISTRY)) })
 
+  it('does not scan catalog release sources for installed specs that are not release archives (#1535)', async () => {
+    const scan = vi.spyOn(releaseUpdatesApi, 'catalogReleaseSourceOf')
+    try {
+      const archive = await bed.dispatch('GET', '/dsh-crate/updates?force=1')
+      expect(archive.status, JSON.stringify(archive.json)).toBe(200)
+      expect(scan.mock.calls.length).toBeGreaterThan(0)
+      expect(scan.mock.calls.every(([spec]) => spec === original)).toBe(true)
+      scan.mockClear()
+
+      const checkout = join(fake.profileDir, '..', 'local-pack')
+      mkdirSync(checkout, { recursive: true })
+      writeFileSync(join(checkout, 'package.json'), JSON.stringify({ name: 'dsh-local', version: '1.0.0', main: 'index.js', dsh: {} }))
+      writeFileSync(join(fake.profileDir, 'package.json'), JSON.stringify({ dependencies: { 'dsh-local': `link:${checkout}` } }))
+      mkdirSync(join(fake.profileDir, 'node_modules', 'dsh-local'), { recursive: true })
+      writeFileSync(join(fake.profileDir, 'node_modules', 'dsh-local', 'package.json'), JSON.stringify({ name: 'dsh-local', version: '1.0.0', main: 'index.js', dsh: {} }))
+      const local = await bed.dispatch('GET', '/dsh-crate/updates?force=1')
+      expect(local.status, JSON.stringify(local.json)).toBe(200)
+      expect(scan).not.toHaveBeenCalled()
+    } finally { scan.mockRestore() }
+  })
+
   it.each([
     original,
     'https://github.com/o/whale/releases/download/v1.0.0/full-1.0.0.tgz',
@@ -15083,4 +15294,3 @@ describe('post-read admission and internal replay safeguards (#1345)', () => {
     }
   })
 })
-

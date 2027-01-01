@@ -17,6 +17,8 @@ export interface Preset {
     name: string;
     /** Community-bundle order this preset restores. */
     bundleOrder: string[];
+    /** Installed community bundles (including stack-disabled ones); absent in older presets. */
+    bundleSet?: string[];
     /** Disabled plugin names this preset restores. */
     disabled: string[];
     createdAt: number;
@@ -75,9 +77,9 @@ export interface PresetMismatch {
 }
 /**
  * Preview what applying a preset would change, WITHOUT writing anything.
- * A stale preset (bundle set mismatch) is NOT a hard failure: the preview
- * reports the mismatch alongside the still-computable changes (relative
- * order + enabled/disabled diffs over the intersection).
+ * A true installation mismatch or an invalid load order returns the same
+ * refusal as apply. A mere package switch is replayed using the saved order
+ * and proposed patch.
  */
 export declare function previewPreset(profileDir: string, name: unknown,
 /** The host's own installation anchor, when it gave one (#781 review). */
@@ -88,7 +90,7 @@ dshInstallDir?: string | null): PresetResult & {
 /**
  * Apply a saved preset: trial-validate the candidate order first (refuse
  * without writing on any boot-breaking issue), auto-snapshot the profile,
- * then write the bundle order and the disable list. The response carries the
+ * then write the bundle order, switch rows and the disable list. The response carries the
  * change preview so the UI can report exactly what moved.
  */
 export declare function applyPreset(profileDir: string, name: unknown, maxSnapshots?: number,

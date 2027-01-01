@@ -4,13 +4,29 @@
  * per-test tmpdir fixtures (same pattern as tests/check.spec.ts).
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dump } from 'js-yaml'
 import { analyzeProfile } from '../src/check.ts'
 import { applyPreset, deletePreset, listPresets, previewPreset, savePreset } from '../src/presets.ts'
+
+// A Windows reader can block the read but release the file before the rename.
+const readFailure = vi.hoisted(() => ({ file: '', code: '' }))
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    readFileSync(...args: Parameters<typeof fs.readFileSync>) {
+      if (args[0] === readFailure.file) {
+        readFailure.file = ''
+        throw Object.assign(new Error('read failed'), { code: readFailure.code })
+      }
+      return fs.readFileSync(...args)
+    },
+  }
+})
 
 let tmp: string
 beforeEach(() => {
@@ -63,6 +79,24 @@ function writePresetFile(dir: string, presets: unknown[]): void {
 }
 
 describe('savePreset', () => {
+  it.each(['EBUSY', 'ENOENT'])('keeps existing presets after a failed read (%s) and allows a retry', (code) => {
+    const dir = pdir()
+    writeProfile(dir, ['alpha'])
+    const old = { name: 'home', bundleOrder: ['alpha'], disabled: [], createdAt: 1 }
+    writePresetFile(dir, [old])
+    const file = join(dir, '.dsh-crate', 'presets.json')
+    const before = readFileSync(file, 'utf8')
+    readFailure.file = file
+    readFailure.code = code
+
+    const saved = savePreset(dir, 'work', ['alpha'], [], null)
+
+    expect(readFileSync(file, 'utf8')).toBe(before)
+    expect(saved).toMatchObject({ ok: false, error: expect.stringContaining('retry') })
+    expect(savePreset(dir, 'work', ['alpha'], [], null)).toEqual({ ok: true })
+    expect(listPresets(dir)).toEqual([expect.objectContaining({ name: 'work' }), old])
+  })
+
   it('rejects invalid names', () => {
     const dir = pdir()
     writeProfile(dir, ['alpha'])
@@ -126,6 +160,20 @@ describe('savePreset', () => {
 })
 
 describe('listPresets', () => {
+  it('lists readable entries without dropping the others on save or delete', () => {
+    const dir = pdir()
+    writeProfile(dir, ['alpha'])
+    const old = { name: 'home', bundleOrder: ['alpha'], disabled: [], createdAt: 1 }
+    writePresetFile(dir, [old, { name: 'incomplete' }])
+    const file = join(dir, '.dsh-crate', 'presets.json')
+    const before = readFileSync(file)
+
+    expect(listPresets(dir)).toEqual([old])
+    expect(deletePreset(dir, 'home').ok).toBe(false)
+    expect(savePreset(dir, 'work', ['alpha'], [], null).ok).toBe(false)
+    expect(readFileSync(file)).toEqual(before)
+  })
+
   it('returns presets newest first and skips malformed entries', () => {
     const dir = pdir()
     writePresetFile(dir, [
@@ -146,6 +194,17 @@ describe('listPresets', () => {
     mkdirSync(join(dir, '.dsh-crate'), { recursive: true })
     writeFileSync(join(dir, '.dsh-crate', 'presets.json'), '{ nope')
     expect(listPresets(dir)).toEqual([])
+  })
+
+  it.each(['{ nope', '{"presets":{}}'])('does not replace a malformed preset file (%s)', (contents) => {
+    const dir = pdir()
+    writeProfile(dir, ['alpha'])
+    const file = join(dir, '.dsh-crate', 'presets.json')
+    mkdirSync(join(dir, '.dsh-crate'))
+    writeFileSync(file, contents)
+
+    expect(savePreset(dir, 'work', ['alpha'], [], null).ok).toBe(false)
+    expect(readFileSync(file, 'utf8')).toBe(contents)
   })
 })
 
@@ -250,6 +309,28 @@ describe('applyPreset', () => {
 
     expect(applyPreset(dir, 'ghost')).toMatchObject({ ok: false, error: 'preset not found / 组合不存在' })
     expect(applyPreset(dir, 42 as unknown as string)).toMatchObject({ ok: false })
+  })
+
+  it('rejects a preview when an updated plugin rules out the saved order', () => {
+    const dir = pdir()
+    writeProfile(dir, ['beta', 'alpha'])
+    const alpha = writeBundle(dir, 'alpha', '1.0.0', [{ insert: [{ id: 'alpha-entry', name: 'alpha' }] }])
+    writeBundle(dir, 'beta', '1.0.0', [{ insert: [{ id: 'beta-entry', name: 'beta' }] }])
+    expect(savePreset(dir, 'original', ['beta', 'alpha'], [])).toEqual({ ok: true })
+
+    writeProfile(dir, ['alpha', 'beta'])
+    expect(previewPreset(dir, 'original').ok).toBe(true)
+    writeFileSync(join(alpha, 'package.json'), JSON.stringify({
+      name: 'alpha',
+      version: '2.0.0',
+      dsh: { bundle: { patch: './cordis.patch.yml', order: { before: ['beta'] } } },
+    }))
+
+    const preview = previewPreset(dir, 'original')
+    expect(preview.ok).toBe(false)
+    expect(preview.error).toContain('before/after rules')
+    expect(applyPreset(dir, 'original')).toEqual(preview)
+    expect(existsSync(join(dir, '.dsh-crate', 'snapshots'))).toBe(false)
   })
 
   it('previews the change a preset would make, without writing anything', () => {
@@ -399,4 +480,154 @@ describe('packaged Desktop host bundles (#1493)', () => {
     expect(manifest.dsh.profile.bundles)
       .toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-desktop-host', 'beta', 'alpha'])
   })
+})
+
+describe('preset switch after a package toggle (#1507)', () => {
+  const skin = '@smalltailqwq/dsh-client-ui-skin-maid-atelier'
+  const row = 'ui-skin-maid-atelier'
+  function stack(dir: string): string[] {
+    return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles
+  }
+  function setStack(dir: string, bundles: string[]): void {
+    const path = join(dir, 'package.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    manifest.dsh.profile.bundles = bundles
+    writeFileSync(path, JSON.stringify(manifest))
+  }
+  it('restores both saved states without uninstalling the skin, including its persisted row flag', () => {
+    const dir = pdir()
+    writeProfile(dir, ['alpha', skin])
+    writeBundle(dir, 'alpha', '1.0.0', [{ insert: [{ id: 'alpha-entry', name: 'alpha' }] }])
+    writeBundle(dir, skin, '0.3.0-rc.2', [{ insert: [{ id: row, name: skin }] }])
+    expect(savePreset(dir, 'on', ['alpha', skin], [], null).ok).toBe(true)
+    // Same two durable changes made by the #696 switch path.
+    setStack(dir, ['alpha'])
+    writeState(dir, [skin])
+    const patch = join(dir, 'cordis.patch.yml')
+    writeFileSync(patch, '# keep my comment\n- id: ' + row + '\n  disabled: true\n')
+    expect(savePreset(dir, 'off', ['alpha'], [skin], null).ok).toBe(true)
+    const before = readFileSync(patch, 'utf8')
+    expect(previewPreset(dir, 'on', null)).toMatchObject({ ok: true, changes: { enabled: [skin], noop: false } })
+    expect(readFileSync(patch, 'utf8')).toBe(before)
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(applyPreset(dir, 'on', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha', skin])
+    expect(readFileSync(patch, 'utf8')).not.toContain('disabled: true')
+    expect(readFileSync(patch, 'utf8')).toContain('# keep my comment')
+    expect(previewPreset(dir, 'off', null)).toMatchObject({ ok: true, changes: { disabled: [skin], noop: false } })
+    expect(applyPreset(dir, 'off', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(readFileSync(patch, 'utf8')).toContain('disabled: true')
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies[skin]).toBe('^1.0.0')
+    expect(applyPreset(dir, 'on', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha', skin])
+    expect(readFileSync(patch, 'utf8')).not.toContain('disabled: true')
+  })
+  function offFixture(dir: string): void {
+    writeProfile(dir, ['alpha', skin])
+    writeBundle(dir, 'alpha', '1.0.0', [{ insert: [{ id: 'alpha-entry', name: 'alpha' }] }])
+    writeBundle(dir, skin, '0.3.0-rc.2', [{ insert: [{ id: row, name: skin }] }])
+    setStack(dir, ['alpha'])
+    writeState(dir, [skin])
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- id: ' + row + '\n  disabled: true\n')
+  }
+
+  it('applies existing on/off presets without an inventory field', () => {
+    const dir = pdir()
+    offFixture(dir)
+    writePresetFile(dir, [
+      { name: 'old-on', bundleOrder: ['alpha', skin], disabled: [], createdAt: 1 },
+      { name: 'old-off', bundleOrder: ['alpha'], disabled: [skin], createdAt: 2 },
+    ])
+    expect(applyPreset(dir, 'old-on', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha', skin])
+    expect(applyPreset(dir, 'old-off', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(applyPreset(dir, 'old-on', undefined, null).ok).toBe(true)
+    expect(stack(dir)).toEqual(['alpha', skin])
+  })
+
+  it('rejects actual uninstall even when the saved bundle was off', () => {
+    const dir = pdir()
+    offFixture(dir)
+    expect(savePreset(dir, 'off', ['alpha'], [skin], null).ok).toBe(true)
+    const path = join(dir, 'package.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    delete manifest.dependencies[skin]
+    writeFileSync(path, JSON.stringify(manifest))
+    rmSync(join(dir, 'node_modules', skin), { recursive: true })
+    writeState(dir, [])
+    const before = readFileSync(path, 'utf8')
+    expect(previewPreset(dir, 'off', null)).toMatchObject({ ok: false, mismatch: { stale: true, extra: [skin] } })
+    expect(applyPreset(dir, 'off', undefined, null).ok).toBe(false)
+    expect(readFileSync(path, 'utf8')).toBe(before)
+    expect(existsSync(join(dir, '.dsh-crate', 'snapshots'))).toBe(false)
+  })
+
+  it('refuses to restore a missing package even with the old disabled flag', () => {
+    const dir = pdir()
+    offFixture(dir)
+    writePresetFile(dir, [{ name: 'on', bundleOrder: ['alpha', skin], disabled: [], createdAt: 1 }])
+    rmSync(join(dir, 'node_modules', skin), { recursive: true })
+    expect(applyPreset(dir, 'on', undefined, null)).toMatchObject({ ok: false, mismatch: { stale: true, extra: [skin] } })
+    expect(stack(dir)).toEqual(['alpha'])
+  })
+
+  it('does not mistake a newly installed bundle for a switch', () => {
+    const dir = pdir()
+    offFixture(dir)
+    expect(savePreset(dir, 'off', ['alpha'], [skin], null).ok).toBe(true)
+    const path = join(dir, 'package.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    manifest.dependencies.newcomer = '1.0.0'
+    manifest.dsh.profile.bundles.push('newcomer')
+    writeFileSync(path, JSON.stringify(manifest))
+    writeBundle(dir, 'newcomer', '1.0.0', [{ insert: [{ id: 'newcomer', name: 'newcomer' }] }])
+    expect(applyPreset(dir, 'off', undefined, null)).toMatchObject({ ok: false, mismatch: { stale: true, missing: ['newcomer'] } })
+    expect(stack(dir)).toEqual(['alpha', 'newcomer'])
+  })
+
+  it('checks candidate ordering rules for a restored bundle before writing', () => {
+    const dir = pdir()
+    offFixture(dir)
+    const path = join(dir, 'node_modules', skin, 'package.json')
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    manifest.dsh.bundle.order = { before: ['alpha'] }
+    writeFileSync(path, JSON.stringify(manifest))
+    writePresetFile(dir, [{ name: 'on', bundleOrder: ['alpha', skin], disabled: [], createdAt: 1 }])
+    const patch = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
+    expect(previewPreset(dir, 'on', null)).toMatchObject({ ok: false, error: expect.stringContaining('before/after') })
+    expect(applyPreset(dir, 'on', undefined, null)).toMatchObject({ ok: false, error: expect.stringContaining('before/after') })
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toBe(patch)
+    expect(existsSync(join(dir, '.dsh-crate', 'snapshots'))).toBe(false)
+  })
+
+  it('preserves unrelated configuration and rolls back both layers if state publication fails', () => {
+    const dir = pdir()
+    offFixture(dir)
+    writePresetFile(dir, [{ name: 'on', bundleOrder: ['alpha', skin], disabled: [], createdAt: 1 }])
+    const patchPath = join(dir, 'cordis.patch.yml')
+    const oldPatch = readFileSync(patchPath, 'utf8') + '# unrelated settings\n- id: alpha-entry\n  config: { keep: yes }\n'
+    writeFileSync(patchPath, oldPatch)
+    // The state writer's temporary path is blocked, but the original file is readable.
+    mkdirSync(join(dir, '.dsh-crate', 'state.json.new'))
+    expect(applyPreset(dir, 'on', undefined, null).ok).toBe(false)
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(readFileSync(patchPath, 'utf8')).toBe(oldPatch)
+    expect(JSON.parse(readFileSync(join(dir, '.dsh-crate', 'state.json'), 'utf8')).disabled).toEqual([skin])
+  })
+
+  it('does not overwrite an explicit user component disable with settings', () => {
+    const dir = pdir()
+    offFixture(dir)
+    writePresetFile(dir, [{ name: 'on', bundleOrder: ['alpha', skin], disabled: [], createdAt: 1 }])
+    const patch = join(dir, 'cordis.patch.yml')
+    const text = '- id: ' + row + '\n  disabled: true\n  config: { keep: true }\n'
+    writeFileSync(patch, text)
+    expect(applyPreset(dir, 'on', undefined, null)).toMatchObject({ ok: false, error: expect.stringContaining('explicitly disabled') })
+    expect(stack(dir)).toEqual(['alpha'])
+    expect(readFileSync(patch, 'utf8')).toBe(text)
+  })
+
 })

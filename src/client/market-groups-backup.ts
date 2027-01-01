@@ -92,7 +92,7 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
   dataRef.current = data
   const doInstallRef = useRef<((plugin: RegistryPlugin) => void) | null>(null)
   doInstallRef.current = doInstall
-  const doUpdateRef = useRef<((name: string, force?: boolean, restore?: boolean, compatVersion?: string, confirmAgentsRunning?: boolean, eligibleVersion?: string, preferReject?: boolean, selectedCompatibleVersion?: string | null) => Promise<void>) | null>(null)
+  const doUpdateRef = useRef(doUpdate)
   doUpdateRef.current = doUpdate
   const doUninstallRef = useRef<((name: string) => Promise<void>) | null>(null)
   doUninstallRef.current = doUninstall
@@ -457,7 +457,7 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
 
   // The market itself stays out of the batch: its update reloads this page
   // mid-run, which would strand the remaining items.
-  const selfName = 'dsh-crate'
+  const selfName = installed['dshcrate'] !== undefined ? 'dshcrate' : 'dsh-crate'
   const updatableNames = Object.keys(installed).filter(
     name => name !== selfName
       && !effectiveDisabledSet.has(name)
@@ -550,10 +550,30 @@ export function useMarketGroupsBackup(c: MarketGroupsBackupIn) {
         refreshInstalled(true)
         return
       }
-      doUpdate(item.name, false, false, undefined, false, item.eligibleVersion, false, item.compatibleVersion ?? null).then(next, next)
+      doUpdate(item.name, false, false, undefined, false, item.eligibleVersion, false, item.compatibleVersion ?? null).then(result => {
+        // A lost reply leaves its row to the idle poll. Starting the next
+        // item before that poll retires it overwrote the one recovery slot
+        // and left the row running, blocking the rest of the batch and the
+        // install queue (#1532). Pause until the row is retired, then go on.
+        if (result !== undefined && result.settling !== undefined) {
+          void result.settling.then(next)
+          return
+        }
+        // Only this batch stops (#1523). The missing plugin itself can still
+        // be repaired, and the next click starts from the refreshed offers.
+        if (result !== undefined) {
+          if (result.missingPlugins.length > 0) {
+            setInstallError(t('batchMissingPlugin')
+              .replace('{1}', String(names.length + 1))
+              .replace('{0}', () => result.missingPlugins.join(', ')))
+          }
+          names.length = 0
+        }
+        next()
+      }, next)
     }
     next()
-  }, [reminderBatchUpdatableNames, doUpdate, refreshInstalled, updates, t, nextRecordId])
+  }, [reminderBatchUpdatableNames, doUpdate, refreshInstalled, updates, t, nextRecordId, setInstallError])
 
   const finishRestore = useCallback((body: { errors?: unknown; unportable?: unknown; pinned?: unknown; bootErrors?: unknown }) => {
     const errors = Array.isArray(body.errors) ? body.errors as { name?: unknown; error?: unknown }[] : []
